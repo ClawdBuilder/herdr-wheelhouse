@@ -5,7 +5,8 @@
     "version": "Better Sidebar 3.10.0",
     "root": "better-sidebar/mods/better-sidebar",
     "files": [
-      "views/spaces.js"
+      "views/spaces.js",
+      "views/lists.js"
     ],
     "add": {
       "icons/close.svg": "patches/better-sidebar-close.svg"

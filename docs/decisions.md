@@ -19,6 +19,12 @@ Patched:
   spaces, so nothing added a terminal to an existing space.
 - The header + opens `new-menu` too (terminal, agents, new space, worktree), as Herdr's own + does.
 - The sort button shows a fixed A-Z icon: the Manual sort's grip icon was taken for a ⋮ menu.
+- Three levels: space, then each agent and terminal, then that one's own checkout on a line beneath
+  it (branch · PR, and ↑↓ on the selected space). The space row no longer shows a branch or PR.
+  Several agents can run in one space, each on its own branch or PR. Herdr knows which folder a PR
+  belongs to, not which agent made it, so agents sharing a folder show the same line; an agent gets
+  a line of its own by working in another folder or worktree. main, master and the space's own name
+  are left out, as before.
 
 **Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
 Changes and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The

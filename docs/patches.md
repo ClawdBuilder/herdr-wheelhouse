@@ -17,7 +17,10 @@ What each one does:
 
 - **Better Sidebar:** + and × on each space row; the header + opens `new-menu`; a fixed A-Z sort
   icon. A press on + or × is not a drag, and a press whose release never reached the list is dropped
-  on the next move with no button held (otherwise a green drop line stays on screen).
+  on the next move with no button held (otherwise a green drop line stays on screen). In the lists
+  view, each agent and terminal has a line beneath it with its own checkout's branch and PR
+  (`checkoutLine` in `spaces.js`, placed by `lists.js`), and the space row leaves them out. Git
+  and PR lookups run for each terminal's folder (`panePlaces`), not only the space's first.
 - **Better Tabs:** `props.windowButtons: false` stops it drawing the window controls, so a later
   block can draw them last.
 - **Sandglass:** the OpenCode Go helper also reads the key Hermes keeps (`OPENCODE_GO_API_KEY` in

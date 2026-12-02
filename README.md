@@ -8,8 +8,9 @@ sight.
 
 ## What it puts on screen
 
-- **Left:** spaces, with each space's tabs and agents beneath it ([Better Sidebar]). Each space has
-  its own + (a new terminal or agent in that space) and × (close the space) on hover.
+- **Left:** spaces, with each space's tabs and agents beneath it ([Better Sidebar]), and beneath
+  each agent its own branch and pull request. Each space has its own + (a new terminal or agent in
+  that space) and × (close the space) on hover.
 - **Top:** tabs that wrap so all of them stay visible ([Better Tabs]), then a keep-awake sun, the
   right-panel toggle, and the window controls last.
 - **Right:** Files, Changes ([Better Files], [Better Changes]) and Usage ([Sandglass]): what is left

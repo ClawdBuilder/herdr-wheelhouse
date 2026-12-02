@@ -30,7 +30,8 @@ Herdr asks that a person hear this before adding a layout:
   the patch Hermes and dsh), calls each provider's own usage endpoint with that login, and runs
   `node`, `agy`, `gh` and, on Windows, PowerShell; with the patch, also `wsl.exe` to list the WSL
   distros already running, whose home folders it then reads.
-- **Better Sidebar** runs `git`, `gh` and `hc`.
+- **Better Sidebar** runs `git`, `gh` and `hc`; with the patch, `git` and `gh` for each
+  terminal's folder, not only each space's.
 - **Better Changes** runs `git` and writes: stage, commit, amend.
 - **Better Files** runs `git` and `hc`.
 - **Better Config** writes other mods' `mod.json` and `keys.json`.
