@@ -1,0 +1,16 @@
+{
+  "name": "herdr-wheelhouse",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Wheelhouse: a Herdr desktop layout that shows which agent is doing what, and how much of each plan is left.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node scripts/check-files.mjs && node scripts/scan-company-strings.mjs && node scripts/check-commit-emails.mjs",
+    "check:files": "node scripts/check-files.mjs",
+    "scan": "node scripts/scan-company-strings.mjs",
+    "check:emails": "node scripts/check-commit-emails.mjs"
+  }
+}

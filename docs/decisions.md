@@ -1,0 +1,54 @@
+# Decisions
+
+What Wheelhouse shows, which mods show it, and why. Read before changing either; a choice here was
+made by the owner, so change it only with their yes, and record the new choice and its reason here.
+
+The owner's setup the choices fit: Windows 11, Herdr 0.1.18. Agents run on Windows (Claude Code,
+Antigravity `agy`, Codex, Hermes) and in WSL (dsh, OpenCode, Pi).
+
+## Decided
+
+**Goal.** See which agent is doing what. Herdr's default right panel did not show it clearly.
+
+**Left sidebar: Better Sidebar** (munza/herdr-mods, `view: lists`): spaces, each with its tabs and
+agents beneath it; the footer's Mod settings opens Better Config. The owner finds it fine as it is.
+Patched:
+
+- Each space row has + (Herdr's `new-menu`: a terminal or agent in that space) and × (`space.close`,
+  which asks first), shown on hover and always on the selected space. Before, all three + buttons made
+  spaces, so nothing added a terminal to an existing space.
+- The header + opens `new-menu` too (terminal, agents, new space, worktree), as Herdr's own + does.
+- The sort button shows a fixed A-Z icon: the Manual sort's grip icon was taken for a ⋮ menu.
+
+**Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
+Changes and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
+window controls come last, close at the far right. Better Tabs draws its own controls before any
+later block, so the layout turns them off (`windowButtons: false`, patched) and keep-awake-button
+draws them.
+
+**Keep-awake sun** beside the right-panel toggle: a click turns keep-awake on or off, a right-click
+opens jig-keep-awake's menu. The sun only records the wish; the `jig-keep-awake` worker, a 0px block
+in the sidebar, holds the request.
+
+**Right panel:** Files (Better Files), Changes (Better Changes), Usage (Sandglass), one at a time.
+
+**Usage: Sandglass** (Delemangi/sandglass): the only usage mod found that runs on Windows and covers
+all the owner's plans (Claude, Antigravity, OpenCode Go, Codex). nozikov/herdr-usage-limits supports
+macOS and Linux only; most others run `sh` or `python3`, which Herdr on Windows lacks. Patched to
+show one OpenCode Go card per account: Hermes and dsh use two different accounts, and neither keeps
+its key where OpenCode does.
+
+**Theme `jig-lime`** (black and lime), from the owner's jig-herdr package, on every layout.
+
+**Left out:** munza's Branch PR and Branch Issue helpers. They need Go, which is not installed.
+
+**Home:** its own public repo, ClawdBuilder/herdr-wheelhouse, MIT, with jig-herdr's repository
+settings, branch rules and checks.
+
+## Open
+
+- **Right panel:** the owner chooses slowly. Files, Changes and Usage hold the place meanwhile.
+- **Listing on herdr.dev:** later, once the right panel is decided. See [publishing.md](publishing.md).
+- **keep-awake-button:** fold it into jig-keep-awake as a view (proposed), which would remove the
+  separate 0px worker block.
+- **The patches:** offer them upstream, or publish forks. See [patches.md](patches.md).
