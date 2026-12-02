@@ -1,0 +1,13 @@
+Third-party notices
+
+The diffs in patches/ quote and change code from these projects, each under its own license:
+
+Herdr Mods (Better Sidebar, Better Tabs), https://github.com/munza/herdr-mods
+Copyright 2026 Tawsif Aqib
+Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+patches/better-sidebar.diff and patches/better-tabs.diff are modifications of its files, as stated
+at the top of each changed block ("Local patch").
+
+Sandglass, https://github.com/Delemangi/sandglass
+Copyright (c) 2026 Delemangi
+Licensed under the MIT License: https://github.com/Delemangi/sandglass/blob/main/LICENSE

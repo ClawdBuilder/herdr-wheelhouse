@@ -4,11 +4,14 @@ Wheelhouse changes three mods it does not own. Each change is marked `Local patc
 `patches/` holds it as a unified diff against the upstream file. Updating a mod replaces its files and
 drops the change. The reasons behind each change are in [decisions.md](decisions.md).
 
-| Patch | Mod and upstream version | Files |
+| Patch | Mod | Upstream |
 |---|---|---|
-| `better-sidebar.diff`, `better-sidebar-close.svg` | Better Sidebar 3.10.0, munza/herdr-mods | `views/spaces.js`, `icons/close.svg` (new) |
-| `better-tabs.diff` | Better Tabs 3.3.0, munza/herdr-mods | `views/tab-bar.js` |
-| `sandglass.diff` | Sandglass, Delemangi/sandglass at `ac84dd9` | `opencode-usage.js`, `providers/index.js`, `providers/opencode.js`, `state.js` |
+| `better-sidebar.diff`, `better-sidebar-close.svg` | Better Sidebar | munza/herdr-mods |
+| `better-tabs.diff` | Better Tabs | munza/herdr-mods |
+| `sandglass.diff` | Sandglass | Delemangi/sandglass |
+
+`patches/upstream.json` pins each patch to the upstream commit, folder and files it was made against;
+`npm run check` fetches those files and applies every patch to them.
 
 What each one does:
 
@@ -36,22 +39,23 @@ What each one does:
 3. `herdr-app check <mod folder>`, then `herdr-app status`.
 
 Done when every `Local patch` in the diff is in the installed file, the check passes and
-`"errors": []`. Update the version in the table above.
+`"errors": []`. If you regenerated the diff, move its pin in `patches/upstream.json` to the new
+upstream commit.
 
 ## Change a patch
 
 1. Edit the installed file and mark new code with a `Local patch` comment saying what it does.
-2. Fetch the untouched upstream file at the version in the table.
+2. Fetch the untouched upstream file at the commit pinned in `patches/upstream.json`.
 3. Regenerate, one block per file, concatenated for a patch that spans files:
 
    ```sh
    diff -u --label a/<path> --label b/<path> <upstream file> <installed file> >> patches/<patch>.diff
    ```
 
-4. Verify: copy the upstream files into an empty folder at their paths, `git apply -p1` the diff
-   there, and `cmp` each result with the installed file.
+4. Verify: `npm run check` applies the diff to upstream. Then apply it to a copy of the upstream
+   files and `cmp` each result with the installed file.
 
-Done when the diff applies cleanly to upstream and the result is byte-identical to the installed file.
+Done when `npm run check` passes and the patched upstream files are byte-identical to the installed ones.
 
 Use `diff -u`: on Windows, `git diff --no-index` writes its "LF will be replaced by CRLF" warnings
 into the output, and the diff then starts with lines that are not part of it. A diff must end with a

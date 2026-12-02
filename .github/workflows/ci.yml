@@ -1,0 +1,55 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    checks:
+        name: Checks
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - name: Check out the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: "24"
+
+            - name: Layout, mods and patches
+              run: node scripts/check-files.mjs
+
+            - name: Commit email guard
+              # The private word list is a repository secret. Fork pull requests get no secrets, so they stay warn-only.
+              env:
+                  JIG_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
+              run: node scripts/check-commit-emails.mjs
+
+            - name: Company words and secrets
+              env:
+                  JIG_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
+              run: node scripts/scan-company-strings.mjs
+
+    ci-ok:
+        name: ci-ok
+        if: ${{ always() }}
+        needs: [checks]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions: {}
+        steps:
+            - name: Every job succeeded
+              env:
+                  NEEDS: ${{ toJSON(needs) }}
+              run: |
+                  echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+                  echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success")' > /dev/null

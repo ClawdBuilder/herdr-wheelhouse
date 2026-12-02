@@ -1,0 +1,35 @@
+{
+  "better-sidebar.diff": {
+    "repo": "munza/herdr-mods",
+    "commit": "35425e69d48523e8d90cfb7611524b0af8827e24",
+    "version": "Better Sidebar 3.10.0",
+    "root": "better-sidebar/mods/better-sidebar",
+    "files": [
+      "views/spaces.js"
+    ],
+    "add": {
+      "icons/close.svg": "patches/better-sidebar-close.svg"
+    }
+  },
+  "better-tabs.diff": {
+    "repo": "munza/herdr-mods",
+    "commit": "35425e69d48523e8d90cfb7611524b0af8827e24",
+    "version": "Better Tabs 3.3.0",
+    "root": "better-tabs/mods/better-tabs",
+    "files": [
+      "views/tab-bar.js"
+    ]
+  },
+  "sandglass.diff": {
+    "repo": "Delemangi/sandglass",
+    "commit": "ac84dd9e8dc2b1dbb36079d66c84c51a2e98d4a7",
+    "version": "Sandglass (no version number)",
+    "root": "mods/sandglass",
+    "files": [
+      "opencode-usage.js",
+      "providers/index.js",
+      "providers/opencode.js",
+      "state.js"
+    ]
+  }
+}

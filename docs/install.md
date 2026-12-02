@@ -12,8 +12,9 @@ Windows 11 with Herdr 0.1.18 only.
      `better-config` (Better Sidebar's Mod settings button opens it);
    - from Delemangi/sandglass: `mods/sandglass`.
 4. **Patches:** apply each one ([patches.md](patches.md), "Re-apply after an update").
-5. **Wheelhouse's own files:** `mods/keep-awake-button/` into `mods/`; `layouts/wheelhouse.json`
-   and `layouts/wheelhouse.png` into `layouts/`.
+5. **Wheelhouse's own files:** `mods/keep-awake-button/` into `mods/`, `layouts/wheelhouse.json`
+   into `layouts/`. Its preview picture comes with publishing; until then the layout picker shows
+   none.
 6. **Check:** `herdr-app check <folder>` for each mod above, then
    `herdr-app do layout.switch --name wheelhouse` and `herdr-app status`.
 

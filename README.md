@@ -4,9 +4,7 @@ A layout for the [Herdr](https://herdr.dev) desktop app that shows which agent i
 much of each plan is left. Like a ship's wheelhouse, it is the room you steer from, with everything in
 sight.
 
-**Work in progress, not published.** The right panel is still being chosen.
-
-![Wheelhouse](layouts/wheelhouse.png)
+**Work in progress.** The right panel is still being chosen, and it is not listed on herdr.dev yet.
 
 ## What it puts on screen
 
@@ -25,6 +23,11 @@ sight.
 - [Patches](docs/patches.md): the changes made to third-party mods, and how to keep them after an update.
 - [Publishing](docs/publishing.md): what is left before it goes on herdr.dev.
 - [AGENTS.md](AGENTS.md): how a coding agent works on this repo.
+- [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Notices](NOTICE)
+
+## License
+
+MIT, see [LICENSE](LICENSE). The diffs in `patches/` change third-party code under its own license; see [NOTICE](NOTICE).
 
 [Better Sidebar]: https://github.com/munza/herdr-mods
 [Better Tabs]: https://github.com/munza/herdr-mods

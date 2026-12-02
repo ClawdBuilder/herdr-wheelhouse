@@ -17,16 +17,23 @@ in `preview`). Make a change in the installed copy, watch it live, then bring it
 
 A change is finished when:
 
+- `npm run check` passes: layout and mod files, patches against their pinned upstream, the private
+  word and secret scan, and commit emails (the same checks CI runs as `ci-ok`);
 - `herdr-app check` passes for every mod you touched, and `herdr-app status` shows `"errors": []`;
 - this folder matches the installed copy: the layout compared as JSON apart from `preview`, each
   own mod by `diff -r`;
 - each third-party mod you touched has its diff in `patches/` regenerated and verified
-  ([docs/patches.md](docs/patches.md)).
+  ([docs/patches.md](docs/patches.md));
+- a change a person would notice has a line under `[Unreleased]` in `CHANGELOG.md`.
 
 ## Rules
 
-- Before any push, release or public post, get the owner's yes and check `gh auth status`: more
-  than one GitHub account is logged in.
+- The repo is public: ClawdBuilder/herdr-wheelhouse. Every change reaches `main` through a pull
+  request that passes `ci-ok`; pushes to `main` are blocked. Before a push, release or public post,
+  get the owner's yes and check `gh auth status`: more than one GitHub account is logged in.
+- What goes public is checked for the owner's private words (`npm run scan`, list in
+  `~/.config/jig/scan-words.txt`, shared with jig-herdr). Pictures escape that scan: before adding a
+  screenshot, look at it for space names, terminal text and usage figures.
 - Change Herdr's shipped layouts and mods through clones (`layout.clone`, `mod.clone`); Herdr
   replaces its own files on every start.
 - Install a mod whose `mod.json` sets `place` to anything but `none` while the shipped `main`

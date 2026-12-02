@@ -42,10 +42,13 @@ its key where OpenCode does.
 
 **Left out:** munza's Branch PR and Branch Issue helpers. They need Go, which is not installed.
 
+**Home:** its own public repo, ClawdBuilder/herdr-wheelhouse, MIT, with jig-herdr's repository
+settings, branch rules and checks.
+
 ## Open
 
 - **Right panel:** the owner chooses slowly. Files, Changes and Usage hold the place meanwhile.
-- **Where to publish:** a repo of its own, or inside jig-herdr. See [publishing.md](publishing.md).
+- **Listing on herdr.dev:** later, once the right panel is decided. See [publishing.md](publishing.md).
 - **keep-awake-button:** fold it into jig-keep-awake as a view (proposed), which would remove the
   separate 0px worker block.
 - **The patches:** offer them upstream, or publish forks. See [patches.md](patches.md).
