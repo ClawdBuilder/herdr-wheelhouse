@@ -1,0 +1,21 @@
+--- a/views/tab-bar.js
++++ b/views/tab-bar.js
+@@ -1,7 +1,7 @@
+ // The bar: tabs that wrap onto more lines, the + after them, then the toolbar and ⋮.
+ import { div, svg, image } from "gpui-kit";
+ import { h_flex } from "gpui-base";
+-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
++import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, props } from "herdr";
+ import { find } from "../actions/engine.js";
+ import { TEXT, Icon, IconButton, DropLine } from "./ui.js";
+ 
+@@ -219,7 +219,8 @@
+       })
+       .child(this.renderTabList(t))
+       .child(this.renderToolbar(t));
+-    if (window()?.buttons) bar.children(this.windowButtons());
++    // Local patch: props.windowButtons false leaves the window controls to a later block (keep-awake-button).
++    if (window()?.buttons && props()?.windowButtons !== false) bar.children(this.windowButtons());
+     const preview = this.dragPreview(t);
+     if (preview) bar.child(preview);
+     return bar;

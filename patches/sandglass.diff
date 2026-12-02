@@ -1,0 +1,232 @@
+--- a/opencode-usage.js
++++ b/opencode-usage.js
+@@ -39,14 +39,17 @@
+   path.join(HOME, 'Library', 'Application Support', 'opencode', 'auth.json'),
+ ];
+ 
+-const tokens = new Set();
++// Local patch: each key remembers where it was found, so every account gets its own card.
++const tokens = new Map();
+ 
+-const addToken = (value) => {
++const addToken = (value, label = 'OpenCode') => {
+   const token = typeof value === 'string' ? value.trim() : '';
+-  if (token) tokens.add(token);
++  if (!token) return;
++  if (!tokens.has(token)) tokens.set(token, new Set());
++  tokens.get(token).add(label);
+ };
+ 
+-const tokenFromValue = (raw) => {
++const tokenFromValue = (raw, label = 'OpenCode') => {
+   let value = raw;
+   if (typeof raw === 'string') {
+     try {
+@@ -56,10 +59,10 @@
+     }
+   }
+   if (!value || typeof value !== 'object') return;
+-  addToken(value.access);
+-  addToken(value.key);
+-  addToken(value.metadata?.access);
+-  addToken(value.metadata?.key);
++  addToken(value.access, label);
++  addToken(value.key, label);
++  addToken(value.metadata?.access, label);
++  addToken(value.metadata?.key, label);
+ };
+ 
+ const readDatabase = (file) => {
+@@ -125,18 +128,6 @@
+   }
+ };
+ 
+-// The first usage reply any token gets, or the last HTTP status.
+-const fetchUsage = async () => {
+-  let lastStatus = null;
+-  for (const token of [...tokens].slice(0, MAX_TOKENS)) {
+-    const result = await tryToken(token);
+-    if (result.body) return result;
+-    lastStatus = result.lastStatus;
+-    // Rate limits and outages are not about the key; the next one would fail too.
+-    if (lastStatus === 429 || lastStatus >= 500) break;
+-  }
+-  return { lastStatus };
+-};
+ 
+ const errorMessage = (status) => {
+   if (status === 401 || status === 403) {
+@@ -147,13 +138,78 @@
+     : 'OpenCode Go is unreachable';
+ };
+ 
++// Local patch: Hermes and dsh keep their own OpenCode Go keys. Hermes: OPENCODE_GO_API_KEY in
++// its .env ($HERMES_HOME, %LOCALAPPDATA%\hermes, ~/.hermes). dsh: refs.OPENCODE_GO_API_KEY in
++// .credentials.yaml ($DSH_HOME, ~/.dsh). On Windows, running WSL distros' homes are read too.
++const unquote = (value) => value.trim().replace(/^(['"])(.*)\1$/u, '$2');
++
++const readKeyLine = (file, pattern, label) => {
++  try {
++    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Paths are Hermes's and dsh's own data locations.
++    const match = pattern.exec(fs.readFileSync(file, 'utf8'));
++    if (match) addToken(unquote(match[1]), label);
++  } catch {
++    // Missing or unreadable files are skipped.
++  }
++};
++
++const HERMES_KEY = /^\s*(?:export\s+)?OPENCODE_GO_API_KEY\s*=\s*(.*)$/mu;
++const DSH_KEY = /^\s*OPENCODE_GO_API_KEY\s*:\s*(.+)$/mu;
++
++const readHomes = (homes) => {
++  for (const home of homes) {
++    readKeyLine(path.join(home, '.hermes', '.env'), HERMES_KEY, 'Hermes');
++    readKeyLine(path.join(home, '.dsh', '.credentials.yaml'), DSH_KEY, 'dsh');
++  }
++};
++
++// Homes inside WSL distros that are already running (never starts one).
++const wslHomes = async () => {
++  if (process.platform !== 'win32') return [];
++  try {
++    const { execFileSync } = await import('node:child_process');
++    const out = execFileSync('wsl.exe', ['-l', '-q', '--running'], { timeout: 5_000 });
++    const distros = out.toString('utf16le').split(/\r?\n/u).map((d) => d.replace(/\0/gu, '').trim()).filter(Boolean);
++    const homes = [];
++    for (const distro of distros) {
++      const base = `\\\\wsl.localhost\\${distro}\\home`;
++      try {
++        // eslint-disable-next-line security/detect-non-literal-fs-filename -- WSL home folders.
++        for (const user of fs.readdirSync(base)) homes.push(path.join(base, user));
++      } catch {
++        // A distro without readable homes is skipped.
++      }
++    }
++    return homes;
++  } catch {
++    return [];
++  }
++};
++
+ for (const file of dbPaths) readDatabase(file);
+ for (const file of authPaths) readAuthFile(file);
++addToken(process.env.OPENCODE_GO_API_KEY, 'Env');
++if (process.env.HERMES_HOME) readKeyLine(path.join(process.env.HERMES_HOME, '.env'), HERMES_KEY, 'Hermes');
++if (process.env.LOCALAPPDATA) readKeyLine(path.join(process.env.LOCALAPPDATA, 'hermes', '.env'), HERMES_KEY, 'Hermes');
++if (process.env.DSH_HOME) readKeyLine(path.join(process.env.DSH_HOME, '.credentials.yaml'), DSH_KEY, 'dsh');
++readHomes([HOME, ...(await wslHomes())]);
+ 
+ if (tokens.size === 0) {
+   process.exitCode = 2;
+ } else {
+-  const { body, lastStatus } = await fetchUsage();
+-  const reply = body ?? { error: errorMessage(lastStatus) };
+-  process.stdout.write(`${JSON.stringify(reply)}\n`);
++  // One answer per key; a source whose other key worked drops its failed ones.
++  const tried = await Promise.all(
++    [...tokens].slice(0, MAX_TOKENS).map(async ([token, labels]) => ({
++      label: [...labels].join(' + '),
++      ...(await tryToken(token)),
++    })),
++  );
++  const accounts = [];
++  for (const label of new Set(tried.map((t) => t.label))) {
++    const mine = tried.filter((t) => t.label === label);
++    const ok = mine.filter((t) => t.body);
++    if (ok.length > 0) for (const t of ok) accounts.push({ label, reply: t.body });
++    else accounts.push({ label, reply: { error: errorMessage(mine.at(-1).lastStatus) } });
++  }
++  process.stdout.write(`${JSON.stringify({ accounts })}\n`);
+ }
+--- a/providers/index.js
++++ b/providers/index.js
+@@ -37,8 +37,9 @@
+     collectAll: async ({ slow = true } = {}) => {
+       const missing = await ctx.missingPrograms();
+       const { hide } = ctx.settings();
++      // Local patch: a provider with `programs` is wanted when any of them is installed.
+       const isWanted = ({ provider }) =>
+-        !missing.has(provider.program) &&
++        !(provider.programs ?? [provider.program]).every((p) => missing.has(p)) &&
+         !hide.has(provider.program) &&
+         !hide.has(provider.id);
+       const jobs = (slow ? ALL : QUICK)
+--- a/providers/opencode.js
++++ b/providers/opencode.js
+@@ -6,10 +6,31 @@
+   id: 'opencode-go',
+   name: 'OpenCode Go',
+   program: 'opencode',
++  // Local patch: Hermes can hold the Go key too; asked when either CLI is installed.
++  programs: ['opencode', 'hermes'],
+   tint: true,
+   usageUrl: 'https://opencode.ai/auth',
+ };
+ 
++// One card from one helper reply.
++const accountCard = (ctx, card, body) => {
++  if (!body) return ctx.unavailable(card, 'OpenCode returned invalid usage');
++  if (body.error) {
++    if (String(body.error).includes('429')) {
++      ctx.cool(card.id);
++      return ctx.rateLimited(card);
++    }
++    return ctx.unavailable(card, String(body.error).slice(0, 120));
++  }
++  const parsed = parseOpenCode(body);
++  return parsed.windows.length === 0
++    ? ctx.unavailable(card, 'No OpenCode Go limits reported')
++    : ctx.report(card, parsed);
++};
++
++const slug = (label) =>
++  String(label).toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'key';
++
+ const collectOpenCode = async (ctx) => {
+   if (ctx.isCooling(provider.id)) return ctx.rateLimited(provider);
+   const result = await ctx.runFirst(
+@@ -23,20 +44,20 @@
+     return ctx.unavailable(provider, 'OpenCode usage unavailable');
+   }
+   const body = parseJsonReply(result.stdout);
+-  if (!body) {
+-    return ctx.unavailable(provider, 'OpenCode returned invalid usage');
++  // Local patch: one card per OpenCode Go account, named after where its key was found
++  // (OpenCode, Hermes, dsh, ...).
++  if (Array.isArray(body?.accounts)) {
++    return body.accounts.map((account) => {
++      const card = {
++        ...provider,
++        id: `${provider.id}-${slug(account.label)}`,
++        name: `${provider.name} · ${account.label}`,
++      };
++      if (ctx.isCooling(card.id)) return ctx.rateLimited(card);
++      return accountCard(ctx, card, account.reply);
++    });
+   }
+-  if (body.error) {
+-    if (String(body.error).includes('429')) {
+-      ctx.cool(provider.id);
+-      return ctx.rateLimited(provider);
+-    }
+-    return ctx.unavailable(provider, String(body.error).slice(0, 120));
+-  }
+-  const parsed = parseOpenCode(body);
+-  return parsed.windows.length === 0
+-    ? ctx.unavailable(provider, 'No OpenCode Go limits reported')
+-    : ctx.report(provider, parsed);
++  return accountCard(ctx, provider, body);
+ };
+ 
+ export const collect = collectOpenCode;
+--- a/state.js
++++ b/state.js
+@@ -32,6 +32,8 @@
+   const read = new Set(list.map((p) => p.id));
+   for (const old of previous) {
+     if (read.has(old.id)) continue;
++    // Local patch: per-account OpenCode Go cards replace the old single one.
++    if (old.id === 'opencode-go' && list.some((p) => p.id.startsWith('opencode-go-'))) continue;
+     if (!slow && SLOW_PROVIDERS.has(old.id)) {
+       merged.push(old);
+     } else if (isKept(old, now)) {

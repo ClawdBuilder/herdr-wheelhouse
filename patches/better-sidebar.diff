@@ -1,0 +1,102 @@
+--- a/views/spaces.js
++++ b/views/spaces.js
+@@ -975,10 +975,26 @@
+       .rounded(8)
+       .when(lit, (el) => el.bg(t.selected))
+       .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
++      // Local patch: a press whose release never reached the list (released outside it,
++      // or on a button that stopped it) is dropped once the pointer moves with no button held,
++      // so no drop line is left behind.
++      .on_mouse_move((event, cx) => {
++        if (this.pressed === null || event.pressed_button) return;
++        this.pressed = null;
++        this.over = null;
++        cx.notify();
++      })
+       .when((this.renderFrame?.sort ?? spaceSortOf()).id === "manual" && this.pressed === w.id && this.over !== w.id, (el) =>
+         el.opacity(0.5),
+       )
+       .on_mouse_down("right", () => this.menu(w))
++      // Local patch: the hovered row shows its New tab button.
++      .on_hover((hovered, cx) => {
++        const next = hovered ? w.id : this.hoverSpace === w.id ? null : this.hoverSpace;
++        if (next === this.hoverSpace) return;
++        this.hoverSpace = next;
++        cx.notify();
++      })
+       .child(this.rowTitle(w, g, tree, t))
+       .when(hasPRLine, (el) => el.child(this.prLine(w, t, Boolean(tree))));
+     if (this.pressed !== null && this.over === w.id && this.pressed !== w.id)
+@@ -1047,7 +1063,47 @@
+         div().flex_initial().min_w(48).truncate().tooltip(w.name).text_color(t.foreground).child(w.name),
+       )
+       .child(this.branchName(g, w.name, t))
+-      .child(this.gitTail(g, w.active, t, w));
++      .child(this.gitTail(g, w.active, t, w))
++      .when(this.hoverSpace === w.id || w.active, (el) =>
++        el
++          .child(div().flex_1())
++          .child(h_flex().gap(1).flex_none().child(this.newTabButton(w)).child(this.closeSpaceButton(w))),
++      );
++  }
++
++  // Local patch: the right-click menu's Close; Herdr asks first when the space has terminals.
++  closeSpaceButton(w) {
++    return IconButton({
++      id: `space-close-${w.id}`,
++      icon: "close",
++      label: `Close ${w.name}`,
++      iconSize: 13,
++      muted: true,
++      onClick: () => run("space.close", { id: w.id }),
++    }).on_mouse_down("left", (_e, cx) => this.notAPress(cx));
++  }
++
++  // Local patch: a press on a row's button is not the start of a drag or a select,
++  // as on the PR link.
++  notAPress(cx) {
++    cx.stop_propagation();
++    this.pressed = null;
++    this.over = null;
++  }
++
++  // Local patch: a new terminal or agent in this space, from Herdr's own New menu.
++  newTabButton(w) {
++    return IconButton({
++      id: `space-new-tab-${w.id}`,
++      icon: "plus",
++      label: `New terminal or agent in ${w.name}`,
++      iconSize: 13,
++      muted: true,
++      onClick: () => {
++        if (!w.active) run("space.select", { id: w.id });
++        openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 });
++      },
++    }).on_mouse_down("left", (_e, cx) => this.notAPress(cx));
+   }
+ 
+   avatar(w, t) {
+@@ -1185,10 +1241,11 @@
+     return IconButton({
+       id: "space-new",
+       icon: "plus",
+-      label: "New space",
++      // Local patch: Herdr's New menu (terminal, agents, new space, worktree), not a bare New space.
++      label: "New terminal, agent or space",
+       iconSize: 14,
+       muted: true,
+-      onClick: () => run("space.new"),
++      onClick: () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }),
+     });
+   }
+ 
+@@ -1213,7 +1270,8 @@
+       },
+       trigger: IconButton({
+         id: "space-sort",
+-        icon: sort.icon,
++        // Local patch: a fixed sort icon; Manual's grip looked like a ⋮ menu.
++        icon: "arrow-down-a-z",
+         label: `Sort spaces: ${sort.label}`,
+         iconSize: 14,
+         muted: true,
