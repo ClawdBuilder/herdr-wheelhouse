@@ -3,8 +3,8 @@
 Puts Wheelhouse into Herdr's home, `~/.config/herdr-app` (or `$HERDR_APP_HOME`). Tried on
 Windows 11 with Herdr 0.1.18 only.
 
-1. **jig-herdr** (ClawdBuilder/jig-herdr) brings the `jig-lime` theme and the `jig-keep-awake`
-   worker: from its checkout, `node scripts/install.ts`.
+1. **jig-herdr** (ClawdBuilder/jig-herdr) brings the `jig-lime` theme, the `jig-keep-awake`
+   worker and `jig-prs` (the PRs panel): from its checkout, `node scripts/install.ts`.
 2. **Show the shipped layout:** `herdr-app do layout.switch --name main`. Sandglass sets
    `place: right`, and Herdr docks such a mod into the layout on screen when it first sees it.
 3. **Third-party mods** into `mods/`, folder names unchanged:

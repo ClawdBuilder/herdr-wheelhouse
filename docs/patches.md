@@ -20,7 +20,11 @@ What each one does:
   on the next move with no button held (otherwise a green drop line stays on screen). In the lists
   view, each agent and terminal has a line beneath it with its own checkout's branch and PR
   (`checkoutLine` in `spaces.js`, placed by `lists.js`), and the space row leaves them out. Git
-  and PR lookups run for each terminal's folder (`panePlaces`), not only the space's first.
+  and PR lookups run for each terminal's folder (`panePlaces`), not only the space's first. The
+  line's PR shows its most important fact (`prFacts`); a click on the number opens GitHub, a click
+  on the line focuses the agent and shows the panel named by the block's `prPanel` prop
+  (`openPRPanel`). Branches come from Git's own read first, then Herdr's: Herdr's report of a
+  terminal's branch can stay old for as long as an agent holds the terminal.
 - **Better Tabs:** `props.windowButtons: false` stops it drawing the window controls, so a later
   block can draw them last.
 - **Sandglass:** the OpenCode Go helper also reads the key Hermes keeps (`OPENCODE_GO_API_KEY` in

@@ -25,9 +25,18 @@ Patched:
   belongs to, not which agent made it, so agents sharing a folder show the same line; an agent gets
   a line of its own by working in another folder or worktree. main, master and the space's own name
   are left out, as before.
+- That line is drawn like a sub-agent row (the same elbow), and acts: its PR number opens the PR on
+  GitHub, and the line itself goes to that agent and opens the PRs panel. Beside the number is the
+  one fact that matters most (✗ failed checks, conflicts, changes asked, ● checks running, behind,
+  draft, ✓ ready, ✓ approved, ✓ checks passed); its tooltip lists them all. One fact, not all, so the
+  branch name keeps room in a 268px sidebar. Chosen from Branch PR's stats line; right-click actions
+  and sending a failure to the agent were offered and left out for now.
+
+**Right panel PRs: jig-prs** (PR & CI, from jig-herdr), between Changes and Usage. It follows the
+focused terminal, so the sidebar's line opens it on that agent's checkout. Read-only.
 
 **Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
-Changes and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
+Changes, PRs and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
 window controls come last, close at the far right. Better Tabs draws its own controls before any
 later block, so the layout turns them off (`windowButtons: false`, patched) and keep-awake-button
 draws them.
@@ -36,7 +45,8 @@ draws them.
 opens jig-keep-awake's menu. The sun only records the wish; the `jig-keep-awake` worker, a 0px block
 in the sidebar, holds the request.
 
-**Right panel:** Files (Better Files), Changes (Better Changes), Usage (Sandglass), one at a time.
+**Right panel:** Files (Better Files), Changes (Better Changes), PRs (jig-prs), Usage (Sandglass), one
+at a time.
 
 **Usage: Sandglass** (Delemangi/sandglass): the only usage mod found that runs on Windows and covers
 all the owner's plans (Claude, Antigravity, OpenCode Go, Codex). nozikov/herdr-usage-limits supports

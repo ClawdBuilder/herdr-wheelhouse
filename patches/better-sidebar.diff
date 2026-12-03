@@ -1,7 +1,92 @@
 --- a/views/spaces.js
 +++ b/views/spaces.js
-@@ -164,18 +164,42 @@
-           this.git[prPlaceKey(s.machine, folder)]?.branch,
+@@ -37,6 +37,49 @@
+ };
+ 
+ const USUAL_BRANCHES = new Set(["main", "master"]);
++
++// Local patch: what stands between a PR and a merge, from the fields the PR lookup already reads:
++// the one fact that matters most, for the line (failed checks, conflicts, changes asked, checks
++// running, behind its base, draft, ready, approved, checks passed, review needed; merged or
++// closed), and all of them for its tooltip. Null when there is nothing to say.
++const CHECK_FAILED = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "CANCELLED"];
++const CHECK_PASSED = ["SUCCESS", "NEUTRAL", "SKIPPED"];
++const REVIEW_WORDS = { APPROVED: "approved", CHANGES_REQUESTED: "changes requested", REVIEW_REQUIRED: "review required" };
++function prFacts(pr, t) {
++  if (pr.state === "MERGED") return { text: "merged", color: t.ansi5, tip: "Merged" };
++  if (pr.state === "CLOSED") return { text: "closed", color: t.ansi1, tip: "Closed without merging" };
++  const tally = { passed: [], failed: [], running: [] };
++  for (const c of pr.statusCheckRollup ?? []) {
++    const word = String(c.conclusion || c.state || c.status || "").toUpperCase();
++    if (word === "STALE") continue;
++    const kind = CHECK_FAILED.includes(word) ? "failed" : CHECK_PASSED.includes(word) ? "passed" : "running";
++    tally[kind].push(c.name || c.context || "check");
++  }
++  const total = tally.passed.length + tally.failed.length + tally.running.length;
++  const ready = !pr.isDraft && prAppearance(pr, t).ready;
++  const lines = [];
++  if (total) lines.push(`Checks: ${tally.passed.length}/${total} passed`);
++  if (tally.failed.length) lines.push(`Failed: ${tally.failed.join(", ")}`);
++  if (tally.running.length) lines.push(`Running: ${tally.running.join(", ")}`);
++  if (REVIEW_WORDS[pr.reviewDecision]) lines.push(`Review: ${REVIEW_WORDS[pr.reviewDecision]}`);
++  if (pr.isDraft) lines.push("Draft");
++  if (pr.mergeStateStatus === "DIRTY") lines.push("Merge: conflicts");
++  else if (pr.mergeStateStatus === "BEHIND") lines.push("Merge: behind its base branch");
++  else if (ready) lines.push("Merge: ready");
++  const tip = lines.join("\n");
++  const fact = (text, color) => ({ text, color, tip });
++  if (tally.failed.length) return fact(`\u2717 ${tally.failed.length} failed`, t.ansi1);
++  if (pr.mergeStateStatus === "DIRTY") return fact("conflicts", t.ansi1);
++  if (pr.reviewDecision === "CHANGES_REQUESTED") return fact("changes asked", t.ansi3);
++  if (tally.running.length) return fact(`\u25cf ${tally.passed.length}/${total}`, t.ansi3);
++  if (pr.mergeStateStatus === "BEHIND") return fact("behind", t.ansi3);
++  if (pr.isDraft) return fact("draft", t.dim);
++  if (ready) return fact("\u2713 ready", t.ansi2);
++  if (pr.reviewDecision === "APPROVED") return fact("\u2713 approved", t.ansi2);
++  if (total) return fact(`\u2713 ${total}/${total}`, t.ansi2);
++  if (pr.reviewDecision === "REVIEW_REQUIRED") return fact("needs review", t.dim);
++  return null;
++}
+ const rowHeight = ({ tree }) => (tree ? 28 : 30);
+ 
+ // Watches and terminal events handle most changes. Poll visible repositories
+@@ -74,6 +117,9 @@
+ 
+   init(_props, cx) {
+     this.prObserver = new PRStatusObserver();
++    // Local patch: the panel a checkout line opens (see openPRPanel), and one waiting for its space.
++    this.prPanel = _props?.prPanel ?? null;
++    this.panelWant = null;
+     this.settings = DEFAULT_SETTINGS;
+     this.applySettings(cx);
+     // Repository caches are keyed by [machine, folder], so equal paths on
+@@ -148,6 +194,16 @@
+ 
+   checkNew(cx) {
+     const now = Date.now();
++    // Local patch: a checkout line clicked in another space: once that space shows and Better Tabs
++    // has restored its panel, open the PR panel.
++    if (this.panelWant) {
++      const shownSpace = spaces().find((s) => s.active)?.id;
++      if (now - this.panelWant.at > 2000) this.panelWant = null;
++      else if (shownSpace === this.panelWant.space && now - this.panelWant.at >= 400) {
++        this.panelWant = null;
++        this.showPRPanel();
++      }
++    }
+     const sp = spaces();
+     this.updateColors(sp);
+     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
+@@ -159,23 +215,48 @@
+       return {
+         folder,
+         machine: s.machine,
++        // Local patch: Git's own read first; Herdr's branch can lag while an agent holds the terminal.
+         branch:
+-          ps.find((p) => tabs.has(p.tab) && p.cwd === folder)?.branch ??
+-          this.git[prPlaceKey(s.machine, folder)]?.branch,
++          this.git[prPlaceKey(s.machine, folder)]?.branch ??
++          ps.find((p) => tabs.has(p.tab) && p.cwd === folder)?.branch,
        };
      });
 +    // Local patch: each terminal's own folder too, for the line under its agent or tab.
@@ -9,7 +94,7 @@
 +    for (const p of this.panePlaces(sp, ps)) {
 +      if (placeKeys.has(p.key)) continue;
 +      placeKeys.add(p.key);
-+      places.push({ folder: p.folder, machine: p.machine, branch: p.live ?? this.git[p.key]?.branch });
++      places.push({ folder: p.folder, machine: p.machine, branch: this.git[p.key]?.branch ?? p.live });
 +    }
      if (this.settings.pull_request_status) this.prObserver.refresh(places, cx);
      const due = this.due(now, sp, ps);
@@ -43,19 +128,23 @@
      const used = new Set(Object.values(places).filter((key) => JSON.parse(key)[1]));
      // Places that are gone: their Git answers go too, so a folder visited
      // again is read fresh.
-@@ -188,6 +212,11 @@
+@@ -188,6 +269,15 @@
      const due = new Set([...used].filter((key) => !(key in this.git)));
  
      this.addChangedBranches(due, now, spaceList, paneList, places);
-+    // Local patch: and a terminal whose own branch changed.
++    // Local patch: and a terminal whose branch, as Herdr reports it, changed: once per change, since
++    // Herdr's can stay behind Git's for as long as an agent holds the terminal.
++    const live = {};
 +    for (const p of panesAt) {
-+      const stale = p.live && !this.unsure.has(p.key) && this.git[p.key]?.branch !== p.live;
-+      if (stale && now - (this.checked[p.key] ?? 0) > 1000) due.add(p.key);
++      const before = this.liveBranch?.[p.pane];
++      if (p.live && before !== undefined && before !== p.live && !this.unsure.has(p.key)) due.add(p.key);
++      live[p.pane] = p.live;
 +    }
++    this.liveBranch = live;
      this.addRevisited(due, places, used);
      this.addFinishedWork(due, spaceList, paneList, places, used);
      this.addReconnected(due, used);
-@@ -227,7 +256,8 @@
+@@ -227,7 +317,8 @@
        if (!pane.terminal || !spaceByTab[pane.tab]) continue;
        busy[pane.pane] = pane.status === "working" || !(pane.program?.shell || pane.program?.agent);
        if (this.busy[pane.pane] && !busy[pane.pane]) {
@@ -65,7 +154,20 @@
          this.sameRepo(key, used).forEach((k) => due.add(k));
        }
      }
-@@ -908,8 +938,8 @@
+@@ -862,9 +953,10 @@
+     const ps = panes();
+     const folder = spaceFolder(w, ps);
+     const tabs = new Set((w.tabs ?? []).map((tab) => tab.id));
++    // Local patch: Git's own read first, as in checkNew.
+     const branch =
+-      ps.find((pane) => tabs.has(pane.tab) && pane.cwd === folder)?.branch ??
+-      this.git[prPlaceKey(w.machine, folder)]?.branch;
++      this.git[prPlaceKey(w.machine, folder)]?.branch ??
++      ps.find((pane) => tabs.has(pane.tab) && pane.cwd === folder)?.branch;
+     const status = this.prObserver.entries.get(prPlaceKey(w.machine, folder));
+     return status?.branch === branch ? status : null;
+   }
+@@ -908,8 +1000,8 @@
        .child(status.ready ? `#${pr.number} ✓` : `#${pr.number}`);
    }
  
@@ -76,20 +178,22 @@
      if (!prs.length) return null;
      const badge = h_flex().gap(5).flex_none().items_center();
      // Keep the sidebar width bounded when a branch targets several base repos.
-@@ -958,11 +988,60 @@
+@@ -958,11 +1050,150 @@
            .child(status.prs.length ? "PR may be stale" : "PR unavailable"),
        );
    }
 +  // Local patch: a terminal's own checkout, on a line under its agent or tab in the lists view:
-+  // its branch (main, master and the space's own name go without saying), its PR, a failed PR
-+  // lookup, and on the selected space how far it is from its remote. Agents sharing a folder
-+  // share its branch, so they show the same line. Null when there is nothing to say.
++  // its branch (main, master and the space's own name go without saying), its PR with what stands
++  // between it and a merge, a failed PR lookup, and on the selected space how far it is from its
++  // remote. Agents sharing a folder share its branch, so they show the same line. A click on the
++  // line goes to that agent and opens the PR panel the layout names (`prPanel`); a click on the PR
++  // number opens it on GitHub. Null when there is nothing to say.
 +  checkoutLine(w, pane, t, select) {
 +    if (!pane?.cwd) return null;
 +    const key = prPlaceKey(w.machine, pane.cwd);
 +    const g = this.git[key];
 +    if (!g && !pane.branch) return null;
-+    const branch = pane.branch ?? g.branch;
++    const branch = g?.branch ?? pane.branch;
 +    const name = branch === "(detached)" ? "detached" : branch;
 +    const showName = !USUAL_BRANCHES.has(name) && name !== w.name;
 +    const entry = this.prObserver.entries.get(key);
@@ -100,32 +204,120 @@
 +    const behind = w.active && g?.behind > 0;
 +    if (!showName && !prs.length && !error && !ahead && !behind) return null;
 +    const id = `${w.id}-${pane.pane}`;
++    // Drawn as a sub-agent row is (Better Sidebar's subRow): its elbow, height and spacing.
 +    return h_flex()
 +      .id(`pane-checkout-${id}`)
-+      .h(20)
-+      .pl(33)
++      .pl(39)
 +      .pr(8)
-+      .gap(5)
++      .rounded(8)
++      .h(26)
 +      .flex_none()
++      .gap(0)
 +      .items_center()
-+      .text_size(TEXT.caption)
++      .text_size(12.5)
 +      .text_color(t.dim)
 +      .cursor_pointer()
-+      .on_click(() => select())
-+      .child(Icon("branch", 12).text_color(t.dim))
-+      .when(showName, (el) => el.child(div().min_w(0).truncate().tooltip(name).child(name)))
-+      .when(showName && prs.length > 0, (el) => el.child(div().flex_none().child("\u00b7")))
-+      .when(prs.length > 0, (el) => el.child(this.prBadge({ id }, t, false, prs)))
-+      .when(Boolean(error), (el) =>
++      .hover((s) => s.bg(t.hover))
++      .on_click(() => {
++        select();
++        this.openPRPanel(w);
++      })
++      .child(
++        div()
++          .self_start()
++          .mt(-4)
++          .w(9)
++          .h(17)
++          .mr(4)
++          .flex_none()
++          .border_l(1.5)
++          .border_b(1.5)
++          .rounded_bl(6)
++          .border_color(t.input),
++      )
++      .child(div().mr(8).flex_none().child(Icon("branch", 14).text_color(t.dim)))
++      .child(
++        h_flex()
++          .flex_1()
++          .min_w(0)
++          .gap(5)
++          .items_center()
++          .when(showName, (el) => el.child(div().min_w(48).truncate().text_color(t.muted).tooltip(name).child(name)))
++          .when(prs.length > 0, (el) => el.child(this.linePR(id, prs, t)))
++          .when(Boolean(error), (el) =>
++            el.child(
++              div()
++                .flex_none()
++                .tooltip(`PR refresh failed: ${error}`)
++                .child(prs.length ? "PR may be stale" : "PR unavailable"),
++            ),
++          )
++          .when(ahead, (el) => el.child(Badge(`\u2191${g.ahead}`)))
++          .when(behind, (el) => el.child(Badge(`\u2193${g.behind}`))),
++      );
++  }
++
++  // Local patch: a checkout line's PR: its icon and number in its state's colour (a click opens it
++  // on GitHub), then the fact that matters most (`prFacts`; all of them in its tooltip). More PRs
++  // from one branch: +N.
++  linePR(id, prs, t) {
++    const pr = prs[0];
++    const look = prAppearance(pr, t);
++    const url = pr.url || `https://github.com/${pr.repository}/pull/${pr.number}`;
++    const fact = prFacts(pr, t);
++    return h_flex()
++      .flex_none()
++      .gap(5)
++      .items_center()
++      .child(
++        h_flex()
++          .id(`pane-pr-${id}`)
++          .gap(3)
++          .items_center()
++          .text_color(look.color)
++          .cursor_pointer()
++          .tooltip(`${pr.repository}#${pr.number} · ${look.label}\n${pr.title}\nClick to open on GitHub`)
++          .on_click((_e, cx) => {
++            cx.stop_propagation();
++            cx.open_url(url);
++          })
++          .child(Icon(look.icon, 12).flex_none())
++          .child(`#${pr.number}`),
++      )
++      .when(Boolean(fact), (el) =>
 +        el.child(
 +          div()
++            .id(`pane-pr-fact-${id}`)
 +            .flex_none()
-+            .tooltip(`PR refresh failed: ${error}`)
-+            .child(prs.length ? "PR may be stale" : "PR unavailable"),
++            .text_color(fact.color)
++            .when(Boolean(fact.tip), (e) => e.tooltip(fact.tip))
++            .child(fact.text),
 +        ),
 +      )
-+      .when(ahead, (el) => el.child(Badge(`\u2191${g.ahead}`)))
-+      .when(behind, (el) => el.child(Badge(`\u2193${g.behind}`)));
++      .when(prs.length > 1, (el) =>
++        el.child(
++          div()
++            .id(`pane-pr-more-${id}`)
++            .flex_none()
++            .tooltip(prs.slice(1).map((p) => `${p.repository}#${p.number} · ${p.title}`).join("\n"))
++            .child(`+${prs.length - 1}`),
++        ),
++      );
++  }
++
++  // Local patch: show the PR panel the layout names in this block's props
++  // (`prPanel: {container, stack, target}`), as a Better Tabs panel button does. Going to another
++  // space first lets Better Tabs restore that space's own panel, so the PR panel follows a moment later.
++  openPRPanel(w) {
++    if (!this.prPanel) return;
++    if (w.active) this.showPRPanel();
++    else this.panelWant = { space: w.id, at: Date.now() };
++  }
++
++  showPRPanel() {
++    const p = this.prPanel;
++    run("layout.select", { stack: p.stack, child: p.target });
++    run("layout.show", { id: p.container });
 +  }
 +
    // ── Expanded/compact rows and sidebar rendering ──────────────────────────
@@ -138,7 +330,7 @@
      // One row is lit: under the lists view, the focused agent beneath takes it.
      const lit = w.active && !this.quiet?.(w);
      const row = v_flex()
-@@ -975,10 +1054,26 @@
+@@ -975,10 +1206,26 @@
        .rounded(8)
        .when(lit, (el) => el.bg(t.selected))
        .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
@@ -165,7 +357,7 @@
        .child(this.rowTitle(w, g, tree, t))
        .when(hasPRLine, (el) => el.child(this.prLine(w, t, Boolean(tree))));
      if (this.pressed !== null && this.over === w.id && this.pressed !== w.id)
-@@ -1046,8 +1141,48 @@
+@@ -1046,8 +1293,48 @@
        .child(
          div().flex_initial().min_w(48).truncate().tooltip(w.name).text_color(t.foreground).child(w.name),
        )
@@ -216,7 +408,17 @@
    }
  
    avatar(w, t) {
-@@ -1185,10 +1320,11 @@
+@@ -1131,7 +1418,8 @@
+       folderBySpace.set(w.id, folder);
+       branchBySpace.set(
+         w.id,
+-        firstPane?.branch ?? this.git[prPlaceKey(w.machine, folder)]?.branch,
++        // Local patch: Git's own read first, as in checkNew.
++        this.git[prPlaceKey(w.machine, folder)]?.branch ?? firstPane?.branch,
+       );
+       checkoutKeyBySpace.set(w.id, JSON.stringify([w.machine ?? null, folder]));
+     }
+@@ -1185,10 +1473,11 @@
      return IconButton({
        id: "space-new",
        icon: "plus",
@@ -230,7 +432,7 @@
      });
    }
  
-@@ -1213,7 +1349,8 @@
+@@ -1213,7 +1502,8 @@
        },
        trigger: IconButton({
          id: "space-sort",

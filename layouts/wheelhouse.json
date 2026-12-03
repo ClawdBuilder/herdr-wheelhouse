@@ -23,7 +23,12 @@
           "content": {
             "mod": "better-sidebar",
             "props": {
-              "view": "lists"
+              "view": "lists",
+              "prPanel": {
+                "container": "panel",
+                "stack": "panel-body",
+                "target": "prs"
+              }
             }
           },
           "min": 90
@@ -104,6 +109,18 @@
                         "container": "panel",
                         "stack": "panel-body",
                         "target": "changes"
+                      }
+                    },
+                    {
+                      "id": "prs",
+                      "label": "PRs",
+                      "icon": "mods/better-sidebar/icons/pull-request.svg",
+                      "group": "panels",
+                      "action": {
+                        "type": "panel",
+                        "container": "panel",
+                        "stack": "panel-body",
+                        "target": "prs"
                       }
                     },
                     {
@@ -224,6 +241,13 @@
                       "type": "block",
                       "content": {
                         "mod": "better-changes"
+                      }
+                    },
+                    {
+                      "id": "prs",
+                      "type": "block",
+                      "content": {
+                        "mod": "jig-prs"
                       }
                     },
                     {
