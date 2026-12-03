@@ -1,7 +1,7 @@
 # Wheelhouse
 
-Wheelhouse is a layout for the Herdr desktop app: `layouts/wheelhouse.json`, the owner's own mod
-`mods/keep-awake-button/`, and `patches/` for the third-party mods it uses. It is not published
+Wheelhouse is a layout for the Herdr desktop app: `layouts/wheelhouse.json`, the owner's own mods
+`mods/keep-awake-button/` and `mods/wheelhouse-prs/`, and `patches/` for the third-party mods it uses. It is not published
 yet. Herdr's guide to layouts, mods and commands is `~/.config/herdr-app/AGENTS.md`: read it before
 writing layout or mod code.
 
@@ -34,6 +34,8 @@ A change is finished when:
 - What goes public is checked for the owner's private words (`npm run scan`, list in
   `~/.config/jig/scan-words.txt`, shared with jig-herdr). Pictures escape that scan: before adding a
   screenshot, look at it for space names, terminal text and usage figures.
+- jig-herdr is no longer maintained: a Herdr mod the owner keeps lives here, and a fix to one of
+  jig-herdr's mods is made in a copy here.
 - Change Herdr's shipped layouts and mods through clones (`layout.clone`, `mod.clone`); Herdr
   replaces its own files on every start.
 - Install a mod whose `mod.json` sets `place` to anything but `none` while the shipped `main`

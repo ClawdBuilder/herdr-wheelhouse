@@ -3,8 +3,8 @@
 Puts Wheelhouse into Herdr's home, `~/.config/herdr-app` (or `$HERDR_APP_HOME`). Tried on
 Windows 11 with Herdr 0.1.18 only.
 
-1. **jig-herdr** (ClawdBuilder/jig-herdr) brings the `jig-lime` theme, the `jig-keep-awake`
-   worker and `jig-prs` (the PRs panel): from its checkout, `node scripts/install.ts`.
+1. **jig-herdr** (ClawdBuilder/jig-herdr, no longer maintained) brings the `jig-lime` theme and the
+   `jig-keep-awake` worker: from its checkout, `node scripts/install.ts`.
 2. **Show the shipped layout:** `herdr-app do layout.switch --name main`. Sandglass sets
    `place: right`, and Herdr docks such a mod into the layout on screen when it first sees it.
 3. **Third-party mods** into `mods/`, folder names unchanged:
@@ -12,7 +12,7 @@ Windows 11 with Herdr 0.1.18 only.
      `better-config` (Better Sidebar's Mod settings button opens it);
    - from Delemangi/sandglass: `mods/sandglass`.
 4. **Patches:** apply each one ([patches.md](patches.md), "Re-apply after an update").
-5. **Wheelhouse's own files:** `mods/keep-awake-button/` into `mods/`, `layouts/wheelhouse.json`
+5. **Wheelhouse's own files:** `mods/keep-awake-button/` and `mods/wheelhouse-prs/` into `mods/`, `layouts/wheelhouse.json`
    into `layouts/`. Its preview picture comes with publishing; until then the layout picker shows
    none.
 6. **Check:** `herdr-app check <folder>` for each mod above, then
@@ -36,3 +36,5 @@ Herdr asks that a person hear this before adding a layout:
 - **Better Files** runs `git` and `hc`.
 - **Better Config** writes other mods' `mod.json` and `keys.json`.
 - **keep-awake-button** runs nothing; jig-keep-awake runs the platform's sleep tool.
+- **wheelhouse-prs** runs `git` (config reads), `gh` (reads only) and a POSIX `sh` script that finds the
+  repositories in a folder; on Windows that `sh` is Git for Windows' own `bin/sh.exe`.

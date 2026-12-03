@@ -13,8 +13,9 @@ sight.
   that space) and × (close the space) on hover.
 - **Top:** tabs that wrap so all of them stay visible ([Better Tabs]), then a keep-awake sun, the
   right-panel toggle, and the window controls last.
-- **Right:** Files, Changes ([Better Files], [Better Changes]) and Usage ([Sandglass]): what is left
-  on Claude, Antigravity, OpenCode Go (one card per account) and Codex.
+- **Right:** Files, Changes ([Better Files], [Better Changes]), PRs (this repo's `wheelhouse-prs`:
+  pull requests and their checks) and Usage ([Sandglass]): what is left on Claude, Antigravity,
+  OpenCode Go (one card per account) and Codex.
 - **Theme:** `jig-lime`, black and lime, from [jig-herdr].
 
 ## Documentation

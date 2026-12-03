@@ -32,8 +32,14 @@ Patched:
   branch name keeps room in a 268px sidebar. Chosen from Branch PR's stats line; right-click actions
   and sending a failure to the agent were offered and left out for now.
 
-**Right panel PRs: jig-prs** (PR & CI, from jig-herdr), between Changes and Usage. It follows the
-focused terminal, so the sidebar's line opens it on that agent's checkout. Read-only.
+**Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. It follows the focused
+terminal, so the sidebar's line opens it on that agent's checkout. Read-only: `gh` reads and `git`
+config reads. It started as jig-herdr's jig-prs; jig-herdr is no longer maintained, so Wheelhouse
+keeps its own copy. Two fixes over jig-prs: on Windows it runs its repo discovery with Git for
+Windows' `sh.exe` (Herdr on Windows has no `sh`, so jig-prs failed there), and inside one
+repository its tabs read **Repo** (this branch's PR first, then the repo's open PRs) and **Mine**
+(only yours), with real counts. On a folder of many repositories the tabs stay **Workspace** (each
+repository on a feature branch, with its PR and checks) and **Mine** (all your open PRs on GitHub).
 
 **Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
 Changes, PRs and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
@@ -45,8 +51,8 @@ draws them.
 opens jig-keep-awake's menu. The sun only records the wish; the `jig-keep-awake` worker, a 0px block
 in the sidebar, holds the request.
 
-**Right panel:** Files (Better Files), Changes (Better Changes), PRs (jig-prs), Usage (Sandglass), one
-at a time.
+**Right panel:** Files (Better Files), Changes (Better Changes), PRs (wheelhouse-prs), Usage
+(Sandglass), one at a time.
 
 **Usage: Sandglass** (Delemangi/sandglass): the only usage mod found that runs on Windows and covers
 all the owner's plans (Claude, Antigravity, OpenCode Go, Codex). nozikov/herdr-usage-limits supports
