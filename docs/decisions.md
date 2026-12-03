@@ -35,8 +35,8 @@ Patched:
 **Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. It follows the focused
 terminal, so the sidebar's line opens it on that agent's checkout. Read-only: `gh` reads and `git`
 config reads. It started as jig-herdr's jig-prs; jig-herdr is no longer maintained, so Wheelhouse
-keeps its own copy. Two fixes over jig-prs: on Windows it runs its repo discovery with Git for
-Windows' `sh.exe` (Herdr on Windows has no `sh`, so jig-prs failed there), and inside one
+keeps its own copy. Two fixes over jig-prs: on Windows it runs its `sh` (the repo finder and the
+wrapper around each `gh` read) with Git for Windows' `sh.exe` (Herdr on Windows has no `sh`, so jig-prs failed there), and inside one
 repository its tabs read **Repo** (this branch's PR first, then the repo's open PRs) and **Mine**
 (only yours), with real counts. On a folder of many repositories the tabs stay **Workspace** (each
 repository on a feature branch, with its PR and checks) and **Mine** (all your open PRs on GitHub).

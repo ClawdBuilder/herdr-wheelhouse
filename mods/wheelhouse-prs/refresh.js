@@ -32,8 +32,9 @@ function runnerScript(env, seconds) {
 }
 
 /** Run one command for a panel. Without env, git is run directly; with env, a shell wrapper supplies the variables and
- *  timeout/gtimeout. A timeout is returned as code 124 and every result carries the command name. */
-export async function run(exec, cmd, args, { cwd, on, seconds = 20, env } = {}) {
+ *  timeout/gtimeout. `shell` is that wrapper's POSIX sh: Windows has none on its PATH, so the caller passes Git's.
+ *  A timeout is returned as code 124 and every result carries the command name. */
+export async function run(exec, cmd, args, { cwd, on, seconds = 20, env, shell = "sh" } = {}) {
     const budget = execBudget(seconds * 1000);
     const started = Date.now();
     if (!env) {
@@ -60,7 +61,7 @@ export async function run(exec, cmd, args, { cwd, on, seconds = 20, env } = {}) 
     }
     const script = runnerScript(env, budget.shellSeconds);
     try {
-        const result = await exec("sh", ["-c", script, "sh", cmd, ...args], {
+        const result = await exec(shell, ["-c", script, "sh", cmd, ...args], {
             cwd,
             on,
             timeout: budget.herdrTimeoutMs,
@@ -70,7 +71,7 @@ export async function run(exec, cmd, args, { cwd, on, seconds = 20, env } = {}) 
         const message = String(error?.message ?? error);
         const timedOut = /tim(e|ed) out|timeout|took too long|abort|cancel/i.test(message);
         return {
-            code: timedOut ? 124 : /spawn sh ENOENT|sh: (?:command )?not found/i.test(message) ? 127 : 1,
+            code: timedOut ? 124 : /spawn sh ENOENT|sh: (?:command )?not found|cannot run sh/i.test(message) ? 127 : 1,
             cmd,
             stdout: "",
             stderr: message,

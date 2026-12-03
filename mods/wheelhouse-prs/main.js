@@ -129,6 +129,7 @@ function openLink(url) {
 async function gh(args, on) {
     const result = await runCommand(exec, "gh", args, {
         on,
+        shell: await shellFor(on),
         env: { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" },
     });
     if (result.code !== 0) {
