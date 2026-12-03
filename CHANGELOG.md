@@ -11,5 +11,7 @@
 - Beneath each agent and terminal in the sidebar, its own branch and pull request, with its checks,
   review or merge state; a click opens the pull request or the new PRs panel.
 - A PRs panel, `wheelhouse-prs` (started from jig-herdr's jig-prs), that also works in Windows spaces
-  and labels its tabs Repo and Mine inside one repository.
+  and labels its tabs Repo and Mine inside one repository. It reads GitHub in batches (several
+  branches or pull requests per request, side by side), shows the checks of every one of your PRs,
+  and finds repositories on Windows in a fraction of a second.
 - Documentation for the owner and for coding agents, and checks for the layout, mods and patches.

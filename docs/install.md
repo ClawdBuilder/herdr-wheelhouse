@@ -36,6 +36,7 @@ Herdr asks that a person hear this before adding a layout:
 - **Better Files** runs `git` and `hc`.
 - **Better Config** writes other mods' `mod.json` and `keys.json`.
 - **keep-awake-button** runs nothing; jig-keep-awake runs the platform's sleep tool.
-- **wheelhouse-prs** runs `git` (config reads), `gh` (reads only) and POSIX `sh`: a script that finds the
-  repositories in a folder, and a wrapper that times out each `gh` read. On Windows that `sh` is Git for
-  Windows' own `bin/sh.exe`.
+- **wheelhouse-prs** runs `git` (reads), `gh` (reads only, including `gh api graphql` queries) and, on
+  other machines such as WSL, a POSIX `sh` script that finds the repositories in a folder. On Windows it
+  finds them with Herdr's file reads instead, and falls back to Git for Windows' own `bin/sh.exe` for a
+  folder outside the home folder.

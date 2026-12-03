@@ -1,34 +1,45 @@
 // Wheelhouse's PR & CI panel, started as jig-herdr's jig-prs.
 // PR & CI for the space's folder. Inside one git repository: that repository's pull requests. On a folder that holds
 // many repositories (and worktrees): the open pull request of every repository that is on a feature branch, and, on the
-// second tab, all of yours. Read-only: only `gh` reads and `git config` reads. Everything runs on the space's machine
+// second tab, all of yours. Read-only: only `gh` reads and `git` reads. Everything runs on the space's machine
 // (`on`), except opening a link, which goes to this computer's browser.
 
 import { h_flex, v_flex } from "gpui-base";
 import { div, svg, View } from "gpui-kit";
+import * as fs from "fs/promises";
 import { appHome, exec, layout, readTextFile, setShared, shared, spaces, terminals, theme, window } from "herdr";
 import { location, readFollow, writeFollow } from "./follow.js";
 import {
+    batches,
+    branchesQuery,
     checkCount,
     checkSummary,
     checksOf,
+    checksQuery,
     checksText,
     contextKeyOf,
     countOf,
     currentGeneration,
+    describeLine,
     ghError,
     githubUrl,
+    graphqlArgs,
     inParallel,
     isOnScreen,
-    loadRuns,
     parseRepos,
     prGroups,
     prRowDetail,
+    readBranches,
+    REFS_FORMAT,
     REVIEW,
     remember,
+    repoQuery,
     SCRIPT,
+    shapeNode,
     shapePr,
     since,
+    skipFolder,
+    suiteRuns,
     viewForContext,
     workspaceRowsFor,
 } from "./lib.js";
@@ -49,6 +60,7 @@ import {
 import {
     focusRegained,
     friendlyError,
+    GIT_READ,
     parseRefreshConfig,
     RefreshScheduler,
     RefreshState,
@@ -58,8 +70,9 @@ import {
 } from "./refresh.js";
 
 const onScreen = () => isOnScreen(layout(), "wheelhouse-prs");
-const GH_AT_ONCE = 4;
-const MINE_UP_FRONT = 15; // "Mine": pull requests whose checks load without a click
+const GH_AT_ONCE = 4; // reads (or batches of them) running at once
+const BRANCHES_PER_READ = 8; // Workspace: branches looked up in one GitHub request
+const CHECKS_PER_READ = 7; // Mine: pull requests whose checks come in one GitHub request
 const OPEN_PAGE = 30;
 const JSON_FIELDS =
     "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,headRefName,updatedAt,author,mergeable,additions,deletions,changedFiles";
@@ -68,7 +81,8 @@ const icon = (name) => `mods/workspace-chrome/${name}.svg`;
 // Inside one repository: its branch's PR plus the others listed.
 const prCount = (data) => (data ? (data.here ? 1 : 0) + (data.list?.length ?? 0) : 0);
 
-// The discovery script is POSIX sh. Herdr on Windows has no `sh` on its PATH, but Git for Windows ships one:
+// The discovery script is POSIX sh. Herdr on Windows has no `sh` on its PATH, but Git for Windows ships one, used for a
+// folder Herdr's file reads cannot list (outside the home folder):
 // <git>/bin/sh.exe, two folders above `git --exec-path` (<git>/mingw64/libexec/git-core). Other machines
 // (WSL, Linux, macOS) use their own `sh`. Found once per run.
 let windowsShell = null;
@@ -125,13 +139,10 @@ function openLink(url) {
     exec(opener, [url]).catch(() => {});
 }
 
-/** `gh` with json output: `{ data }` or `{ err, auth, net, none }`. "No pull request for this branch" is `none`. */
+/** `gh` with json output: `{ data }` or `{ err, auth, net, none }`. "No pull request for this branch" is `none`. Run
+ * directly, with Herdr's timeout: `gh` asks nothing when no terminal is attached. */
 async function gh(args, on) {
-    const result = await runCommand(exec, "gh", args, {
-        on,
-        shell: await shellFor(on),
-        env: { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" },
-    });
+    const result = await runCommand(exec, "gh", args, { on, seconds: 30 });
     if (result.code !== 0) {
         if (result.timedOut || result.code === 124)
             return { err: friendlyError(result, { what: "Reading GitHub" }), auth: false, net: true, none: false };
@@ -149,6 +160,74 @@ async function gh(args, on) {
     } catch {
         return { err: "gh returned something unreadable." };
     }
+}
+
+/** One batched GitHub read (lib.js builds the query): `{ data, errors }`, where `errors` name the parts GitHub could not
+ * answer (`gh` exits 1 then, with the rest of the answer still printed), or `{ err, auth, net }` when nothing came back. */
+async function graphql(read, on) {
+    const result = await runCommand(exec, "gh", graphqlArgs(read), { on, seconds: 30 });
+    let body = null;
+    try {
+        body = JSON.parse(result.stdout || "null");
+    } catch {}
+    if (body?.data) return { data: body.data, errors: body.errors ?? [] };
+    if (result.timedOut || result.code === 124)
+        return { err: friendlyError(result, { what: "Reading GitHub" }), auth: false, net: true };
+    const failure = ghError(result.stderr || body?.errors?.[0]?.message || "gh failed");
+    return { err: failure.message, auth: failure.auth, net: failure.net };
+}
+
+/** The repositories under `root` on this Windows computer, as SCRIPT prints them, without sh: Git for Windows' sh runs
+ * every git through its own layer (1.4 s for one repository, 10 s for a home folder), while Herdr's file reads and git
+ * run directly take a fraction of that. Null when Herdr may not list `root` (outside the home folder). */
+async function discoverHere(root) {
+    const git = (cwd, args) => runCommand(exec, "git", ["-C", cwd, ...GIT_READ, ...args], {});
+    const top = await git(root, ["rev-parse", "--show-toplevel"]);
+    const single = top.code === 0 && top.stdout.trim() !== "";
+    const repos = single ? [top.stdout.trim()] : await findRepos(root);
+    if (!repos) return null;
+    const lines = new Array(repos.length);
+    await inParallel(
+        repos.map((path, i) => ({ path, i })),
+        8,
+        async ({ path, i }) => {
+            const [refs, remotes] = await Promise.all([
+                git(path, ["for-each-ref", `--format=${REFS_FORMAT}`, "refs/heads", "refs/remotes/origin/HEAD"]),
+                git(path, ["config", "--get-regexp", "^remote\\..*\\.url$"]),
+            ]);
+            lines[i] = describeLine(path, refs.stdout, remotes.stdout);
+        },
+    );
+    return (single ? "@single\n" : "") + lines.join("\n");
+}
+
+/** SCRIPT's search: folders up to three levels below `root` that hold a `.git`, without looking inside a repository. */
+async function findRepos(root) {
+    const list = (path) =>
+        fs.readdir(path, { withFileTypes: true }).then((entries) =>
+            entries
+                .filter((entry) => entry.isDirectory() && !skipFolder(entry.name))
+                .map((entry) => `${path}/${entry.name}`)
+                .sort(),
+        );
+    const walk = async (path, depth) => {
+        if (await fs.exists(`${path}/.git`).catch(() => false)) return [path];
+        if (depth === 3) return [];
+        const below = await list(path).catch(() => []);
+        return (await Promise.all(below.map((child) => walk(child, depth + 1)))).flat();
+    };
+    const top = await list(root.replace(/[\\/]+$/, "")).catch(() => null);
+    if (!top) return null;
+    return (await Promise.all(top.map((child) => walk(child, 1)))).flat();
+}
+
+/** What SCRIPT prints for `root` on the machine `on`: here on Windows without sh where it can, elsewhere with sh. */
+async function discover(root, on) {
+    if (!on && window()?.platform === "windows") {
+        const here = await discoverHere(root).catch(() => null);
+        if (here !== null) return { code: 0, stdout: here, stderr: "" };
+    }
+    return runCommand(exec, await shellFor(on), ["-c", SCRIPT, "sh", root], { on });
 }
 
 /** The count on this panel's icon: open pull requests with a failing check. Set only on a change, since setting shared
@@ -309,7 +388,10 @@ export default class RepoPullRequests extends View {
         cx.spawn(async (cx) => {
             try {
                 const work = (async () => {
-                    const found = await runCommand(exec, await shellFor(on), ["-c", SCRIPT, "sh", root], { on });
+                    // Mine on a folder of many repositories does not need the folder: its search starts beside the
+                    // discovery (which only says whether the folder is one repository).
+                    const early = tab === "mine" && this.single === false ? this.searchMine(on) : null;
+                    const found = await discover(root, on);
                     if (run !== this.readGeneration) return;
                     if (found.code !== 0) throw Object.assign(new Error(found.stderr || `exit ${found.code}`), found);
                     if (contextKey !== this.contextKey) return;
@@ -318,7 +400,7 @@ export default class RepoPullRequests extends View {
                     saveCache(remember(this.cache, `${on}|${root}|kind`, discovery.single));
                     let data;
                     if (discovery.single) data = await this.loadOne(discovery, tab);
-                    else if (tab === "mine") data = await this.loadMine(cx, contextKey);
+                    else if (tab === "mine") data = await this.loadMine(cx, contextKey, early);
                     else data = await this.loadWorkspace(cx, discovery, root, contextKey);
                     if (run !== this.readGeneration || contextKey !== this.contextKey) return;
                     this.error = null;
@@ -356,20 +438,8 @@ export default class RepoPullRequests extends View {
         cx.notify();
     }
 
-    /** The pull request of one branch: `{ pr }`, `{ none }` or `{ err, auth, net }`. */
-    async lookup(slug, branch, on) {
-        const reply = await gh(
-            ["pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--limit", "1", "--json", JSON_FIELDS],
-            on,
-        );
-        if (reply.data) return reply.data[0] ? { pr: shapePr(reply.data[0], slug) } : { none: true };
-        return reply.none
-            ? { none: true }
-            : { err: reply.err, auth: reply.auth, net: reply.net, notgithub: reply.notgithub };
-    }
-
     /** Workspace tab: each repository on a feature branch gets its branch's pull request and checks. The rows appear at
-     * once as "Looking up…" and fill in as the calls return. */
+     * once as "Looking up…" and fill in as each batch of branches returns. */
     async loadWorkspace(cx, discovery, root, contextKey) {
         const repos = workspaceRowsFor(discovery, root);
         const data = { repos };
@@ -380,12 +450,18 @@ export default class RepoPullRequests extends View {
         const jobs = new Map();
         for (const repo of repos) if (repo.status === "loading") jobs.set(`${repo.slug}#${repo.branch}`, repo);
         let fatal = null;
-        await inParallel([...jobs.values()], GH_AT_ONCE, async (job) => {
+        await inParallel(batches([...jobs.values()], BRANCHES_PER_READ), GH_AT_ONCE, async (batch) => {
             if (fatal || contextKey !== this.contextKey) return;
-            const found = await this.lookup(job.slug, job.branch, this.where.on);
-            if ((found.auth || found.net) && !fatal) fatal = found.err;
+            const read = branchesQuery(batch);
+            const reply = await graphql(read, this.where.on);
+            if (reply.err) {
+                if ((reply.auth || reply.net) && !fatal) fatal = reply.err;
+            }
+            const answers = reply.err ? null : readBranches(reply, read.where);
             for (const repo of repos) {
-                if (repo.slug !== job.slug || repo.branch !== job.branch) continue;
+                const key = `${repo.slug}#${repo.branch}`;
+                if (!batch.some((job) => `${job.slug}#${job.branch}` === key)) continue;
+                const found = answers?.get(key) ?? { err: reply.err };
                 repo.status = found.pr
                     ? found.pr.state === "OPEN"
                         ? "pr"
@@ -404,13 +480,16 @@ export default class RepoPullRequests extends View {
         return data;
     }
 
-    /** Mine tab: one search for every open pull request of the user, then the checks of the first ones. */
-    async loadMine(cx, contextKey) {
-        const fields = "repository,number,title,url,isDraft,updatedAt";
-        const reply = await gh(
-            ["search", "prs", "--author=@me", "--state=open", "--json", fields, "--limit", "50"],
-            this.where.on,
-        );
+    /** Mine's search: every open pull request of the user, without checks. Starts before the folder is known. */
+    searchMine(on) {
+        const fields = "id,repository,number,title,url,isDraft,updatedAt";
+        return gh(["search", "prs", "--author=@me", "--state=open", "--json", fields, "--limit", "50"], on);
+    }
+
+    /** Mine tab: one search for every open pull request of the user, then the checks of all of them, a few pull
+     * requests per GitHub request, the newest first. */
+    async loadMine(cx, contextKey, early = null) {
+        const reply = await (early ?? this.searchMine(this.where.on));
         if (!reply.data) throw new Error(reply.err);
         const prs = reply.data
             .map((raw) => shapePr(raw, null))
@@ -419,13 +498,25 @@ export default class RepoPullRequests extends View {
         this.data.mine = data;
         cx.notify();
         let fatal = null;
-        const upFront = this.byRepo(prs)
+        const ordered = this.byRepo(prs)
             .flatMap((group) => group.prs)
-            .slice(0, MINE_UP_FRONT);
-        await inParallel(upFront, GH_AT_ONCE, async (pr) => {
+            .filter((pr) => pr.id);
+        await inParallel(batches(ordered, CHECKS_PER_READ), GH_AT_ONCE, async (batch) => {
             if (fatal || contextKey !== this.contextKey) return;
-            const failure = await this.fetchChecks(pr, cx);
-            if (failure && (failure.auth || failure.net)) fatal = failure.message;
+            for (const pr of batch) this.fetching.add(pr.url);
+            cx.notify();
+            const read = await graphql(checksQuery(batch.map((pr) => pr.id)), this.where.on);
+            for (const pr of batch) this.fetching.delete(pr.url);
+            if (read.err && (read.auth || read.net)) fatal = read.err;
+            for (const node of read.data?.nodes ?? []) {
+                const pr = batch.find((p) => p.id === node?.id);
+                if (!pr) continue;
+                const fresh = shapeNode(node, pr.slug);
+                pr.checks = fresh.checks;
+                pr.review = fresh.review;
+                pr.branch = fresh.branch || pr.branch;
+            }
+            cx.notify();
         });
         if (fatal) throw new Error(fatal);
         return data;
@@ -454,50 +545,54 @@ export default class RepoPullRequests extends View {
         }
     }
 
-    /** Inside one repository: the current branch's pull request, then the open ones (or only yours on the second tab). */
+    /** Inside one repository: the current branch's pull request, then the open ones (or only yours on the second tab),
+     * and the CI runs of the branch's last commit when it has no pull request. One GitHub request, beside a list of yours
+     * on the second tab. */
     async loadOne(discovery, tab) {
         const repo = discovery.repos[0];
         const on = this.where.on;
         if (!repo?.slug) return { none: true, branch: null, here: null, list: [], runs: null };
-        const listArgs = [
-            "pr",
-            "list",
-            "--repo",
-            repo.slug,
-            "--state",
-            "open",
-            "--limit",
-            String(OPEN_PAGE),
-            "--json",
-            JSON_FIELDS,
-        ];
-        if (tab === "mine") listArgs.push("--author", "@me");
-        const skipHere = repo.onDefault || repo.branch === "(detached)";
-        const [here, list] = await Promise.all([
-            skipHere ? { none: true } : this.lookup(repo.slug, repo.branch, on),
-            gh(listArgs, on),
+        const detached = repo.branch === "(detached)";
+        const read = repoQuery(repo.slug, repo.branch, {
+            here: !repo.onDefault && !detached,
+            open: tab !== "mine",
+            runs: Boolean(repo.branch) && !detached,
+            page: OPEN_PAGE,
+        });
+        const mineArgs = ["pr", "list", "--repo", repo.slug, "--state", "open", "--author", "@me"];
+        const [reply, mine] = await Promise.all([
+            read ? graphql(read, on) : { data: { repository: {} }, errors: [] },
+            tab === "mine" ? gh([...mineArgs, "--limit", String(OPEN_PAGE), "--json", JSON_FIELDS], on) : null,
         ]);
-        if (!list.data) throw new Error(list.err);
-        if (here.err && !here.none) throw new Error(here.err);
-        const prs = list.data.map((raw) => shapePr(raw, repo.slug));
-        const inTab = here.pr && (tab !== "mine" || prs.some((p) => p.n === here.pr.n));
-        const current = inTab ? here.pr : null;
-        let runs = null,
-            runsError = null;
-        if (!current && repo.branch && repo.branch !== "(detached)") {
-            const loaded = await loadRuns(gh, repo.slug, repo.branch, on);
-            runs = loaded.runs;
-            runsError = loaded.error;
-        }
+        if (reply.err) throw new Error(reply.err);
+        if (mine && !mine.data) throw new Error(mine.err);
+        const found = reply.data?.repository;
+        if (!found) throw new Error(ghError(reply.errors?.[0]?.message ?? "GitHub did not answer.").message);
+        const hereNode = found.here?.nodes?.[0];
+        const here = hereNode ? shapeNode(hereNode, repo.slug) : null;
+        const prs = mine
+            ? mine.data.map((raw) => shapePr(raw, repo.slug))
+            : (found.open?.nodes ?? []).map((node) => shapeNode(node, repo.slug));
+        const inTab = here && (tab !== "mine" || prs.some((p) => p.n === here.n));
+        const current = inTab ? here : null;
         return {
             slug: repo.slug,
             branch: repo.branch,
             name: lastSegment(repo.path),
             here: current,
-            runs,
-            runsError,
+            runs: !current && found.ref !== undefined ? suiteRuns(found.ref) : null,
+            runsError: null,
             list: prs.filter((p) => p.n !== current?.n),
         };
+    }
+
+    /** The pull requests the shown tab lists, for the footer. */
+    shownPrs() {
+        const data = this.data[this.tab];
+        if (!data) return [];
+        if (data.repos) return data.repos.map((repo) => repo.pr).filter(Boolean);
+        if (data.prs) return data.prs;
+        return [data.here, ...(data.list ?? [])].filter(Boolean);
     }
 
     byRepo(prs) {
@@ -1076,8 +1171,8 @@ export default class RepoPullRequests extends View {
             )
             .child(
                 footer(t, {
-                    summary: `${this.data.main?.repos?.filter((r) => r.pr).length ?? 0} PRs · ${
-                        this.data.main?.repos?.filter((r) => countOf(r.pr, "fail")).length ?? 0
+                    summary: `${checkCount(this.shownPrs().length).replace("check", "PR")} · ${
+                        this.shownPrs().filter((pr) => countOf(pr, "fail")).length
                     } failing`,
                     action: null,
                 }),

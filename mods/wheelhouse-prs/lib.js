@@ -185,6 +185,7 @@ export const countOf = (pr, bucket) => (pr?.checks ?? []).filter((check) => chec
  * known, since `gh search` does not return it. */
 export function shapePr(raw, slug) {
     return {
+        id: raw.id ?? null,
         n: raw.number,
         title: raw.title,
         url: raw.url,
@@ -265,22 +266,6 @@ export function isOnScreen(root, mod) {
     });
 }
 
-/** The current branch's latest CI runs from `gh run list --json`. */
-export function shapeRuns(raw) {
-    return (raw ?? []).map((run) => ({
-        name: run.workflowName || run.name || "CI",
-        status: run.status ?? "",
-        conclusion: run.conclusion ?? "",
-        url: run.url ?? null,
-        at: run.createdAt ?? run.updatedAt ?? null,
-    }));
-}
-
-/** The latest runs reply for a branch with no PR: shaped, or null when gh failed. */
-export function branchRuns(reply) {
-    return reply?.data ? shapeRuns(reply.data) : null;
-}
-
 /** "1 check", "3 checks". */
 export const checkCount = (n) => `${n} check${n === 1 ? "" : "s"}`;
 
@@ -299,24 +284,196 @@ export function checkSummary(checks) {
         .join(", ");
 }
 
-/** Loads a branch's latest runs through a caller-supplied `gh`, with the exact argv the live panel uses. */
-export async function loadRuns(ghImpl, slug, branch, on) {
-    const reply = await ghImpl(
-        [
-            "run",
-            "list",
-            "--repo",
-            slug,
-            "--branch",
-            branch,
-            "--limit",
-            "5",
-            "--json",
-            "workflowName,status,conclusion,url,createdAt",
-        ],
-        on,
+// ---- GitHub reads in batches ----
+// One `gh api graphql` request holds many lookups, each under its own alias (one per repository, one per branch), so
+// every branch still gets its own answer but many cost one round trip. Batches stay small and run side by side: GitHub
+// answers several small batches of check rollups faster than one big one.
+
+/** The pull request fields every read asks for. */
+const PR_FRAGMENT =
+    "fragment pr on PullRequest { id number title url state isDraft reviewDecision headRefName updatedAt mergeable " +
+    "additions deletions changedFiles author { login } repository { nameWithOwner } ...checks }";
+/** A pull request's checks: its last commit's status check rollup, check runs and commit statuses alike, as `gh` reads it. */
+const CHECKS_FRAGMENT =
+    "fragment checks on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { " +
+    "nodes { __typename ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } } " +
+    "... on StatusContext { context state targetUrl } } } } } } } }";
+const NEWEST_PR = "first: 1, states: [OPEN, CLOSED, MERGED], orderBy: {field: CREATED_AT, direction: DESC}";
+
+/** `items` in runs of `size`. */
+export const batches = (items, size) =>
+    Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/** `gh api graphql` arguments: the query, then each variable as a string field (`-f`), a list as `name[]` fields. */
+export function graphqlArgs({ query, vars }) {
+    const fields = Object.entries(vars).flatMap(([key, value]) =>
+        Array.isArray(value) ? value.map((item) => [`${key}[]`, item]) : [[key, value]],
     );
-    return { runs: reply.data ? shapeRuns(reply.data) : null, error: reply.data ? null : (reply.err ?? "gh failed") };
+    return ["api", "graphql", "-f", `query=${query}`, ...fields.flatMap(([key, value]) => ["-f", `${key}=${value}`])];
+}
+
+/** A pull request node from a batched read, in the panel's shape with its checks. */
+export function shapeNode(node, slug) {
+    const contexts = node?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+    const rollup = contexts
+        .filter(Boolean)
+        .map((entry) => ({ ...entry, workflowName: entry.checkSuite?.workflowRun?.workflow?.name ?? "" }));
+    return shapePr({ ...node, statusCheckRollup: rollup }, slug);
+}
+
+/** One read for the newest pull request of many branches (`jobs`: `{ slug, branch }`), across repositories. Read the
+ * reply back with `readBranches(reply, where)`. */
+export function branchesQuery(jobs) {
+    const byRepo = new Map();
+    for (const { slug, branch } of jobs) byRepo.set(slug, [...(byRepo.get(slug) ?? []), branch]);
+    const decl = [];
+    const body = [];
+    const vars = {};
+    const where = [];
+    [...byRepo].forEach(([slug, branches], r) => {
+        const [owner, name] = slug.split("/");
+        vars[`o${r}`] = owner;
+        vars[`n${r}`] = name;
+        decl.push(`$o${r}: String!`, `$n${r}: String!`);
+        const fields = branches.map((branch, b) => {
+            vars[`b${r}_${b}`] = branch;
+            decl.push(`$b${r}_${b}: String!`);
+            where.push({ slug, branch, repo: `r${r}`, alias: `b${b}` });
+            return `b${b}: pullRequests(headRefName: $b${r}_${b}, ${NEWEST_PR}) { nodes { ...pr } }`;
+        });
+        body.push(`r${r}: repository(owner: $o${r}, name: $n${r}) { ${fields.join(" ")} }`);
+    });
+    return {
+        query: `query(${decl.join(", ")}) { ${body.join(" ")} } ${PR_FRAGMENT} ${CHECKS_FRAGMENT}`,
+        vars,
+        where,
+    };
+}
+
+/** Each branch's answer from a `branchesQuery` reply, by `slug#branch`: `{ pr }`, `{ none }` or `{ err, notgithub }`. A
+ * repository GitHub cannot find fails only its own branches. */
+export function readBranches(reply, where) {
+    const answers = new Map();
+    for (const { slug, branch, repo, alias } of where) {
+        const found = reply?.data?.[repo]?.[alias];
+        const node = found?.nodes?.[0];
+        let answer;
+        if (node) answer = { pr: shapeNode(node, slug) };
+        else if (found) answer = { none: true };
+        else {
+            const error = (reply?.errors ?? []).find((e) => e.path?.[0] === repo && (!e.path[1] || e.path[1] === alias));
+            const failure = ghError(error?.message ?? "GitHub did not answer for this branch.");
+            answer = { err: failure.message, notgithub: failure.notgithub };
+        }
+        answers.set(`${slug}#${branch}`, answer);
+    }
+    return answers;
+}
+
+/** One read inside one repository, each part only when asked for: the branch's newest pull request (`here`), the open
+ * ones (`open`, newest first) and the CI runs of the branch's last commit (`ref`). Null when nothing is asked. */
+export function repoQuery(slug, branch, { here = false, open = false, runs = false, page = 30 } = {}) {
+    const [owner, name] = slug.split("/");
+    const vars = { owner, name };
+    const decl = ["$owner: String!", "$name: String!"];
+    const parts = [];
+    if (here) {
+        vars.branch = branch;
+        decl.push("$branch: String!");
+        parts.push(`here: pullRequests(headRefName: $branch, ${NEWEST_PR}) { nodes { ...pr } }`);
+    }
+    if (runs) {
+        vars.ref = `refs/heads/${branch}`;
+        decl.push("$ref: String!");
+        parts.push(
+            "ref(qualifiedName: $ref) { target { ... on Commit { checkSuites(last: 10) { nodes { status conclusion " +
+                "workflowRun { url createdAt workflow { name } } } } } } }",
+        );
+    }
+    if (open)
+        parts.push(
+            `open: pullRequests(states: [OPEN], first: ${page}, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }`,
+        );
+    if (parts.length === 0) return null;
+    const fragments = here || open ? ` ${PR_FRAGMENT} ${CHECKS_FRAGMENT}` : "";
+    return {
+        query: `query(${decl.join(", ")}) { repository(owner: $owner, name: $name) { ${parts.join(" ")} } }${fragments}`,
+        vars,
+    };
+}
+
+/** The GitHub Actions runs of a branch's last commit, from a `repoQuery` reply's `ref`: newest first, at most five, in
+ * the shape `gh run list` gives (lower-case status and conclusion). A branch GitHub does not have gives none. */
+export function suiteRuns(ref) {
+    return (ref?.target?.checkSuites?.nodes ?? [])
+        .filter((suite) => suite?.workflowRun)
+        .reverse()
+        .slice(0, 5)
+        .map((suite) => ({
+            name: suite.workflowRun.workflow?.name || "CI",
+            status: (suite.status ?? "").toLowerCase(),
+            conclusion: (suite.conclusion ?? "").toLowerCase(),
+            url: suite.workflowRun.url ?? null,
+            at: suite.workflowRun.createdAt ?? null,
+        }));
+}
+
+/** One read for the checks of several pull requests, by node id (`gh search prs --json id`). */
+export function checksQuery(ids) {
+    return {
+        query: `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id reviewDecision headRefName mergeable ...checks } } } ${CHECKS_FRAGMENT}`,
+        vars: { ids },
+    };
+}
+
+// ---- Finding repositories without sh ----
+
+/** `git for-each-ref` format for `describeLine`: current-branch mark, ref, its upstream, and where a symbolic ref points. */
+export const REFS_FORMAT = "%(HEAD)%09%(refname)%09%(upstream:short)%09%(symref)";
+
+/** Folders the search on Windows passes over: dot folders, node_modules, AppData, and the old junctions in a Windows
+ * home folder (each points at a folder that is searched anyway, or at AppData). */
+const SKIPPED = new Set([
+    "node_modules",
+    "AppData",
+    "Application Data",
+    "Cookies",
+    "Local Settings",
+    "My Documents",
+    "My Music",
+    "My Pictures",
+    "My Videos",
+    "NetHood",
+    "PrintHood",
+    "Recent",
+    "SendTo",
+    "Start Menu",
+    "Templates",
+]);
+export const skipFolder = (name) => name.startsWith(".") || SKIPPED.has(name);
+
+/** One repository's discovery line, as SCRIPT prints it (path, branch, remote, origin's default branch, upstream), from
+ * `git for-each-ref --format=REFS_FORMAT refs/heads refs/remotes/origin/HEAD` and `git config --get-regexp` of the
+ * remote urls. No current branch reads "(detached)"; the remote is origin's, else the first. */
+export function describeLine(path, refs, remotes) {
+    let branch = "(detached)";
+    let upstream = "";
+    let originHead = "";
+    for (const line of (refs ?? "").split("\n")) {
+        const [head, ref = "", up = "", symref = ""] = line.replace(/\r$/, "").split("\t");
+        if (head === "*" && ref.startsWith("refs/heads/")) {
+            branch = ref.slice("refs/heads/".length);
+            upstream = up;
+        }
+        if (ref === "refs/remotes/origin/HEAD" && symref) originHead = symref.replace(/^refs\/remotes\/origin\//, "");
+    }
+    const urls = (remotes ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]);
+    const remote = (urls.find(([key]) => key === "remote.origin.url") ?? urls[0])?.[1] ?? "";
+    return [path, branch, remote, originHead, upstream].join("\t");
 }
 
 /** Only GitHub links may reach the browser. */

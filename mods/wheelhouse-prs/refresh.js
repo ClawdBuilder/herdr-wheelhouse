@@ -9,69 +9,31 @@ export const DEFAULT_REFRESH_SECONDS = 60;
 /** Flags every read-only git command uses: no optional locks and no fsmonitor side effects. */
 export const GIT_READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 
-/** Herdr 0.1.14 caps exec at 10 minutes; keep the shell below it and the outer deadline just after, so the shell's own
- *  timeout fires first and the result can say what happened. */
+/** Herdr caps exec at 10 minutes: a read's timeout stays below it. */
 export function execBudget(timeoutMs) {
     const shellSeconds = Math.min(Math.max(1, Math.round((timeoutMs ?? 20_000) / 1000)), 595);
     const shellTimeoutMs = shellSeconds * 1000;
     return { shellSeconds, shellTimeoutMs, herdrTimeoutMs: Math.min(600_000, shellTimeoutMs + 5000) };
 }
 
-/** Quote one POSIX shell word. */
-function quoteOne(value) {
-    return `'${String(value).replace(/'/g, `'\\''`)}'`;
-}
-
-/** The shell wrapper: the caller's variables, then timeout/gtimeout, then the command. */
-function runnerScript(env, seconds) {
-    const exports = Object.entries({ GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", ...(env ?? {}) })
-        .filter(([key]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
-        .map(([key, value]) => `export ${key}=${quoteOne(value)}`)
-        .join("; ");
-    return `${exports}; if command -v timeout >/dev/null 2>&1; then exec timeout ${seconds} "$@"; elif command -v gtimeout >/dev/null 2>&1; then exec gtimeout ${seconds} "$@"; fi; exec "$@"`;
-}
-
-/** Run one command for a panel. Without env, git is run directly; with env, a shell wrapper supplies the variables and
- *  timeout/gtimeout. `shell` is that wrapper's POSIX sh: Windows has none on its PATH, so the caller passes Git's.
- *  A timeout is returned as code 124 and every result carries the command name. */
-export async function run(exec, cmd, args, { cwd, on, seconds = 20, env, shell = "sh" } = {}) {
+/** Run one command for a panel, directly, with Herdr's timeout. A timeout is returned as code 124 and every result
+ *  carries the command name. */
+export async function run(exec, cmd, args, { cwd, on, seconds = 20 } = {}) {
     const budget = execBudget(seconds * 1000);
     const started = Date.now();
-    if (!env) {
-        try {
-            const result = await exec(cmd, args, { cwd, on, timeout: budget.shellTimeoutMs });
-            return { ...result, cmd, seconds: budget.shellSeconds, timedOut: result.code === 124 };
-        } catch (error) {
-            const message = String(error?.message ?? error);
-            const elapsed = Date.now() - started;
-            const timedOut = elapsed >= budget.shellTimeoutMs - 1000;
-            return {
-                code: timedOut
-                    ? 124
-                    : /could not (?:start|find)|not found|no such file|ENOENT|not installed/i.test(message)
-                      ? 127
-                      : 1,
-                cmd,
-                stdout: "",
-                stderr: message,
-                seconds: budget.shellSeconds,
-                timedOut,
-            };
-        }
-    }
-    const script = runnerScript(env, budget.shellSeconds);
     try {
-        const result = await exec(shell, ["-c", script, "sh", cmd, ...args], {
-            cwd,
-            on,
-            timeout: budget.herdrTimeoutMs,
-        });
+        const result = await exec(cmd, args, { cwd, on, timeout: budget.shellTimeoutMs });
         return { ...result, cmd, seconds: budget.shellSeconds, timedOut: result.code === 124 };
     } catch (error) {
         const message = String(error?.message ?? error);
-        const timedOut = /tim(e|ed) out|timeout|took too long|abort|cancel/i.test(message);
+        const elapsed = Date.now() - started;
+        const timedOut = elapsed >= budget.shellTimeoutMs - 1000;
         return {
-            code: timedOut ? 124 : /spawn sh ENOENT|sh: (?:command )?not found|cannot run sh/i.test(message) ? 127 : 1,
+            code: timedOut
+                ? 124
+                : /could not (?:start|find)|not found|no such file|ENOENT|not installed/i.test(message)
+                  ? 127
+                  : 1,
             cmd,
             stdout: "",
             stderr: message,

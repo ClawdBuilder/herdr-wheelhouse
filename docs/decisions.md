@@ -34,12 +34,27 @@ Patched:
 
 **Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. It follows the focused
 terminal, so the sidebar's line opens it on that agent's checkout. Read-only: `gh` reads and `git`
-config reads. It started as jig-herdr's jig-prs; jig-herdr is no longer maintained, so Wheelhouse
-keeps its own copy. Two fixes over jig-prs: on Windows it runs its `sh` (the repo finder and the
-wrapper around each `gh` read) with Git for Windows' `sh.exe` (Herdr on Windows has no `sh`, so jig-prs failed there), and inside one
-repository its tabs read **Repo** (this branch's PR first, then the repo's open PRs) and **Mine**
-(only yours), with real counts. On a folder of many repositories the tabs stay **Workspace** (each
-repository on a feature branch, with its PR and checks) and **Mine** (all your open PRs on GitHub).
+reads. It started as jig-herdr's jig-prs; jig-herdr is no longer maintained, so Wheelhouse keeps its
+own copy. Inside one repository its tabs read **Repo** (this branch's PR first, then the repo's open
+PRs) and **Mine** (only yours); on a folder of many repositories, **Workspace** (each repository on a
+feature branch, with its PR and checks) and **Mine** (all your open PRs on GitHub, each with its
+checks).
+
+It is built for speed, measured on 16 feature branches and 28 open PRs:
+
+- **GitHub reads go in batches.** Each branch still gets its own lookup, but up to 8 travel in one
+  `gh api graphql` request (one alias per repository and branch), and batches run side by side:
+  Workspace took 2–3 s instead of 5 s. Mine searches once, then reads the checks of every PR, 7 per
+  request (3 s for all 28, where jig-prs took 5.5 s for the first 15). Small batches beat one big
+  request: GitHub answers a big batch of check rollups slower.
+- **Mine's search starts beside the repo search**, since it does not depend on the folder.
+- **On Windows it finds repositories without `sh`**: Herdr's file reads and `git` run directly, two
+  `git` calls per repository. Git for Windows' `sh` took 1.4 s for one repository and 10 s for the
+  home folder; this takes 0.1–0.25 s. It passes over AppData and the home folder's old junctions
+  ("My Documents" and the like), which only repeated folders. Other machines (WSL) keep the `sh`
+  script, which is fast there; so does a Windows folder outside the home folder, which Herdr's file
+  reads cannot list.
+- **`gh` runs directly** with Herdr's timeout: no shell around each read.
 
 **Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
 Changes, PRs and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
