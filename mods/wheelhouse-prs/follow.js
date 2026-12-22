@@ -1,8 +1,22 @@
 // Which folder the panel shows (from jig-herdr's repo panels).
-// Follow the focused terminal by default, or the space's folder when the header says Space. The choice is per space.
-import { focused, panes, spaces } from "herdr";
+// Follow the focused terminal by default, or the space's folder when the header says Space. The choice is per space, and
+// one for both git panels: Changes and PR & CI keep it in Herdr's shared state under FOLLOW, so flipping it in one flips
+// the other. A choice made before that, in this mod's localStorage, still counts until the next flip.
+import { focused, panes, setShared, shared, spaces } from "herdr";
 
-import { pickRoot } from "./follow-state.js";
+import { pickRoot, readFollow as ownFollow, writeFollow as keepFollow } from "./follow-state.js";
+
+const FOLLOW = "wheelhouse.follow"; // { [space id]: true (Terminal) | false (Space) }, the same key in wheelhouse-git
+
+export function readFollow(spaceId) {
+    const said = shared(FOLLOW)?.[spaceId ?? "none"];
+    return typeof said === "boolean" ? said : ownFollow(spaceId);
+}
+
+export function writeFollow(spaceId, follow) {
+    keepFollow(spaceId, follow);
+    setShared(FOLLOW, { ...(shared(FOLLOW) ?? {}), [spaceId ?? "none"]: follow });
+}
 
 export function location(follow) {
     const space = spaces().find((s) => s.active);
@@ -18,7 +32,6 @@ export function location(follow) {
         spaceFolder: space?.folder || null,
         first,
     });
-    return { root, on, space: space?.id, follow };
+    // Herdr names a Windows folder with backslashes; git, the Changes panel and the folder button use slashes.
+    return { root: /^([A-Za-z]:\\|\\\\)/.test(root ?? "") ? root.replace(/\\/g, "/") : root, on, space: space?.id, follow };
 }
-
-export { readFollow, writeFollow } from "./follow-state.js";

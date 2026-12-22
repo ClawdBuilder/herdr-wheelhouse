@@ -136,7 +136,8 @@
                       }
                     }
                   ],
-                  "windowButtons": false
+                  "windowButtons": false,
+                  "buttonLabels": false
                 }
               },
               "size": {
@@ -154,7 +155,8 @@
                 "mod": "keep-awake-button",
                 "props": {
                   "bg": "chrome",
-                  "borderBottom": true
+                  "borderBottom": true,
+                  "top": 8
                 }
               }
             },
@@ -167,7 +169,8 @@
               "content": {
                 "mod": "better-sidebar",
                 "props": {
-                  "view": "panel-toggle"
+                  "view": "panel-toggle",
+                  "top": 8
                 }
               }
             },
@@ -182,7 +185,8 @@
                 "props": {
                   "view": "window-buttons",
                   "bg": "chrome",
-                  "borderBottom": true
+                  "borderBottom": true,
+                  "top": 8
                 }
               }
             }
@@ -240,7 +244,7 @@
                       "id": "changes",
                       "type": "block",
                       "content": {
-                        "mod": "better-changes"
+                        "mod": "wheelhouse-git"
                       }
                     },
                     {
@@ -254,7 +258,10 @@
                       "id": "sandglass",
                       "type": "block",
                       "content": {
-                        "mod": "sandglass"
+                        "mod": "sandglass",
+                        "props": {
+                          "frame": true
+                        }
                       }
                     }
                   ],

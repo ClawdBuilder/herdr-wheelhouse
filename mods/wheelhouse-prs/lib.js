@@ -30,7 +30,10 @@ describe() {
   [ -n "$remote" ] || remote=$(git -C "$1" config --get-regexp '^remote\\..*\\.url$' 2>/dev/null | head -n1 | cut -d' ' -f2)
   default=$(git -C "$1" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
   upstream=$(git -C "$1" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)
-  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$1" "$branch" "$remote" "$default" "$upstream"
+  binding=$(git -C "$1" config --get "branch.$branch.herdr-pr" 2>/dev/null)
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s' "$1" "$branch" "$remote" "$default" "$upstream" "$binding"
+  git -C "$1" config --get-regexp '^remote\\..*\\.url$' 2>/dev/null | cut -d' ' -f2- | while IFS= read -r url; do printf '\\t%s' "$url"; done
+  printf '\\n'
 }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -113,15 +116,18 @@ export function slugOf(url) {
 
 const TRUNKS = new Set(["main", "master", "develop"]);
 
-/** The script's output as `{ single, repos: [{ path, branch, remote, slug, onDefault, upstream }] }`. */
+/** Keep only the GitHub identity. A raw remote URL can contain credentials. */
 export function parseRepos(stdout) {
     const lines = stdout.split("\n").filter(Boolean);
     const repos = lines
         .filter((line) => !line.startsWith("@"))
         .map((line) => {
-            const [path, branch, remote = "", originHead = "", upstream = ""] = line.split("\t");
-            const onDefault = TRUNKS.has(branch) || branch === originHead;
-            return { path, branch, remote, slug: slugOf(remote), onDefault, upstream: upstream || null };
+            const [path, branch, remote, originHead, upstream, association, ...urls] = line.split("\t");
+            const bound = /^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/.exec(association ?? "");
+            const heads = [...new Set([remote, ...urls].map(slugOf).filter(Boolean).map((s) => s.toLowerCase()))];
+            const slug = bound?.[1] ?? slugOf(remote) ?? heads[0] ?? null;
+            const onDefault = !bound && (TRUNKS.has(branch) || branch === originHead);
+            return { path, branch, slug, heads, number: bound ? Number(bound[2]) : null, onDefault, upstream: upstream || null };
         });
     return { single: lines[0] === "@single", repos };
 }
@@ -291,14 +297,37 @@ export function checkSummary(checks) {
 
 /** The pull request fields every read asks for. */
 const PR_FRAGMENT =
-    "fragment pr on PullRequest { id number title url state isDraft reviewDecision headRefName updatedAt mergeable " +
+    "fragment pr on PullRequest { id number title url state isDraft reviewDecision headRefName headRepository { nameWithOwner } updatedAt mergeable " +
     "additions deletions changedFiles author { login } repository { nameWithOwner } ...checks }";
 /** A pull request's checks: its last commit's status check rollup, check runs and commit statuses alike, as `gh` reads it. */
 const CHECKS_FRAGMENT =
-    "fragment checks on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { " +
+    "fragment checks on PullRequest { commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { pageInfo { hasNextPage } " +
     "nodes { __typename ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } } " +
     "... on StatusContext { context state targetUrl } } } } } } } }";
-const NEWEST_PR = "first: 1, states: [OPEN, CLOSED, MERGED], orderBy: {field: CREATED_AT, direction: DESC}";
+// An unrelated fork can reuse a branch name. Prefer a current PR from a known
+// head, then the latest historical match. A Herdr binding wins even after a rename.
+export function branchPr(repo, nodes) {
+    const heads = repo.heads ?? [repo.slug?.toLowerCase()];
+    const matches = (nodes ?? []).filter((node) => node && (repo.number
+        ? node.number === repo.number
+        : node.headRefName === repo.branch && heads.includes(node.headRepository?.nameWithOwner?.toLowerCase())));
+    return matches.find((node) => node.state === "OPEN") ?? matches[0] ?? null;
+}
+
+export const lookupKey = (repo) => JSON.stringify([repo.slug, repo.branch, repo.number, repo.heads]);
+
+function branchFields(alias, variable, number) {
+    if (number) return `${alias}: pullRequest(number: ${number}) { ...pr }`;
+    const args = `headRefName: $${variable}, orderBy: {field: UPDATED_AT, direction: DESC}`;
+    return `${alias}: pullRequests(${args}, states: [OPEN], first: 5) { nodes { ...pr } }
+        ${alias}Past: pullRequests(${args}, states: [CLOSED, MERGED], first: 1) { nodes { ...pr } }`;
+}
+
+export function branchResult(repo, result, alias) {
+    const part = result?.[alias];
+    if (repo.number) return branchPr(repo, [part]);
+    return branchPr(repo, [...(part?.nodes ?? []), ...(result?.[alias + "Past"]?.nodes ?? [])]);
+}
 
 /** `items` in runs of `size`. */
 export const batches = (items, size) =>
@@ -314,18 +343,36 @@ export function graphqlArgs({ query, vars }) {
 
 /** A pull request node from a batched read, in the panel's shape with its checks. */
 export function shapeNode(node, slug) {
-    const contexts = node?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
-    const rollup = contexts
-        .filter(Boolean)
+    const rollup = node?.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+    const contexts = rollup?.contexts?.nodes;
+    const checks = contexts?.filter(Boolean)
         .map((entry) => ({ ...entry, workflowName: entry.checkSuite?.workflowRun?.workflow?.name ?? "" }));
-    return shapePr({ ...node, statusCheckRollup: rollup }, slug);
+    const pr = shapePr({ ...node, statusCheckRollup: checks }, slug);
+    // A failure or a running check can be on a later page. A partial response cannot prove success.
+    const overall = rollup?.state && bucketOf(rollup.state);
+    if (overall === "fail" || overall === "pending") {
+        pr.checks ??= [];
+        if (!countOf(pr, overall)) pr.checks.unshift({ name: "GitHub check rollup", bucket: overall, url: pr.url });
+    }
+    if (rollup?.contexts?.pageInfo?.hasNextPage || contexts?.some((item) => !item)) pr.incomplete = true;
+    return pr;
+}
+
+/** Both Mine's batch response and an individual retry carry review and merge state. */
+export function applyChecks(pr, fresh) {
+    pr.checks = fresh.checks;
+    pr.review = fresh.review;
+    pr.mergeable = fresh.mergeable;
+    pr.branch = fresh.branch || pr.branch;
+    pr.state = fresh.state;
+    pr.incomplete = Boolean(fresh.incomplete);
 }
 
 /** One read for the newest pull request of many branches (`jobs`: `{ slug, branch }`), across repositories. Read the
  * reply back with `readBranches(reply, where)`. */
 export function branchesQuery(jobs) {
     const byRepo = new Map();
-    for (const { slug, branch } of jobs) byRepo.set(slug, [...(byRepo.get(slug) ?? []), branch]);
+    for (const job of jobs) byRepo.set(job.slug, [...(byRepo.get(job.slug) ?? []), job]);
     const decl = [];
     const body = [];
     const vars = {};
@@ -335,11 +382,14 @@ export function branchesQuery(jobs) {
         vars[`o${r}`] = owner;
         vars[`n${r}`] = name;
         decl.push(`$o${r}: String!`, `$n${r}: String!`);
-        const fields = branches.map((branch, b) => {
-            vars[`b${r}_${b}`] = branch;
-            decl.push(`$b${r}_${b}: String!`);
-            where.push({ slug, branch, repo: `r${r}`, alias: `b${b}` });
-            return `b${b}: pullRequests(headRefName: $b${r}_${b}, ${NEWEST_PR}) { nodes { ...pr } }`;
+        const fields = branches.map((job, b) => {
+            const variable = `b${r}_${b}`;
+            if (!job.number) {
+                vars[variable] = job.branch;
+                decl.push(`$${variable}: String!`);
+            }
+            where.push({ job, repo: `r${r}`, alias: `b${b}` });
+            return branchFields(`b${b}`, variable, job.number);
         });
         body.push(`r${r}: repository(owner: $o${r}, name: $n${r}) { ${fields.join(" ")} }`);
     });
@@ -354,33 +404,35 @@ export function branchesQuery(jobs) {
  * repository GitHub cannot find fails only its own branches. */
 export function readBranches(reply, where) {
     const answers = new Map();
-    for (const { slug, branch, repo, alias } of where) {
+    for (const { job, repo, alias } of where) {
         const found = reply?.data?.[repo]?.[alias];
-        const node = found?.nodes?.[0];
+        const node = branchResult(job, reply?.data?.[repo], alias);
         let answer;
-        if (node) answer = { pr: shapeNode(node, slug) };
+        if (node) answer = { pr: shapeNode(node, job.slug) };
         else if (found) answer = { none: true };
         else {
             const error = (reply?.errors ?? []).find((e) => e.path?.[0] === repo && (!e.path[1] || e.path[1] === alias));
             const failure = ghError(error?.message ?? "GitHub did not answer for this branch.");
             answer = { err: failure.message, notgithub: failure.notgithub };
         }
-        answers.set(`${slug}#${branch}`, answer);
+        answers.set(lookupKey(job), answer);
     }
     return answers;
 }
 
 /** One read inside one repository, each part only when asked for: the branch's newest pull request (`here`), the open
  * ones (`open`, newest first) and the CI runs of the branch's last commit (`ref`). Null when nothing is asked. */
-export function repoQuery(slug, branch, { here = false, open = false, runs = false, page = 30 } = {}) {
+export function repoQuery(slug, branch, { here = false, open = false, runs = false, page = 30, number = null } = {}) {
     const [owner, name] = slug.split("/");
     const vars = { owner, name };
     const decl = ["$owner: String!", "$name: String!"];
     const parts = [];
     if (here) {
-        vars.branch = branch;
-        decl.push("$branch: String!");
-        parts.push(`here: pullRequests(headRefName: $branch, ${NEWEST_PR}) { nodes { ...pr } }`);
+        if (!number) {
+            vars.branch = branch;
+            decl.push("$branch: String!");
+        }
+        parts.push(branchFields("here", "branch", number));
     }
     if (runs) {
         vars.ref = `refs/heads/${branch}`;
@@ -392,7 +444,7 @@ export function repoQuery(slug, branch, { here = false, open = false, runs = fal
     }
     if (open)
         parts.push(
-            `open: pullRequests(states: [OPEN], first: ${page}, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }`,
+            `open: pullRequests(states: [OPEN], first: ${page}, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ...pr } }`,
         );
     if (parts.length === 0) return null;
     const fragments = here || open ? ` ${PR_FRAGMENT} ${CHECKS_FRAGMENT}` : "";
@@ -421,7 +473,7 @@ export function suiteRuns(ref) {
 /** One read for the checks of several pull requests, by node id (`gh search prs --json id`). */
 export function checksQuery(ids) {
     return {
-        query: `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id reviewDecision headRefName mergeable ...checks } } } ${CHECKS_FRAGMENT}`,
+        query: `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id state reviewDecision headRefName mergeable ...checks } } } ${CHECKS_FRAGMENT}`,
         vars: { ids },
     };
 }
@@ -467,13 +519,15 @@ export function describeLine(path, refs, remotes) {
         }
         if (ref === "refs/remotes/origin/HEAD" && symref) originHead = symref.replace(/^refs\/remotes\/origin\//, "");
     }
-    const urls = (remotes ?? "")
+    const entries = (remotes ?? "")
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean)
         .map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]);
+    const urls = entries.filter(([key]) => key.startsWith("remote."));
+    const binding = entries.find(([key]) => key === `branch.${branch}.herdr-pr`)?.[1] ?? "";
     const remote = (urls.find(([key]) => key === "remote.origin.url") ?? urls[0])?.[1] ?? "";
-    return [path, branch, remote, originHead, upstream].join("\t");
+    return [path, branch, remote, originHead, upstream, binding, ...urls.map(([, url]) => url)].join("\t");
 }
 
 /** Only GitHub links may reach the browser. */
@@ -523,6 +577,119 @@ export function prRowDetail(repo) {
     return [repo.branch, repo.detached ? "detached" : null, !repo.detached && !repo.upstream ? "no upstream" : null]
         .filter(Boolean)
         .join(" · ");
+}
+
+/** A pull request's state in the list: "fail" (a failed check, changes asked or conflicts), "pending" (checks still
+ * running), "unknown" (checks not read yet), "pass", or "merged" / "closed". */
+export function prState(pr) {
+    if (!pr) return "unknown";
+    if (pr.state === "MERGED") return "merged";
+    if (pr.state && pr.state !== "OPEN") return "closed";
+    if (countOf(pr, "fail") || pr.review === "CHANGES_REQUESTED" || pr.mergeable === "CONFLICTING") return "fail";
+    if (countOf(pr, "pending")) return "pending";
+    if (pr.incomplete || !countOf(pr, "pass")) return "unknown";
+    return "pass";
+}
+
+/** How urgent a line is, for the order of bands and of the lines in a band: lower first. */
+const URGENCY = { fail: 0, error: 0, pending: 1, unknown: 1, loading: 1, pass: 2, merged: 3, closed: 3, nopr: 3 };
+const QUIET = 3;
+
+/** Whether any of the fields holds the filter's text, in any case. */
+const holds = (text, ...fields) => fields.some((field) => field != null && String(field).toLowerCase().includes(text));
+
+/** Whether a pull request matches the filter: its number, title, branch or author. */
+export const prMatches = (pr, filter) => {
+    const text = String(filter ?? "").trim().toLowerCase();
+    return !text || holds(text, `#${pr?.n}`, pr?.title, pr?.branch, pr?.author);
+};
+
+/**
+ * The list on a folder of many repositories, as bands: one per GitHub repository (by its slug; a checkout with none is
+ * its own). On "main" (Workspace) each checkout's branch with its pull request, on "mine" your open pull requests.
+ * A band is `{ key, slug, name, owner, parked, branches, rank, items, prs }`; its items are `{ kind: "pr", key, pr, where }`, or
+ * `{ kind: "loading" | "nopr" | "error", key, branch, where, text? }` for a branch with no pull request to show. Two
+ * checkouts on one branch share its line. Items go most urgent first, and so do bands (a failure, then checks running or
+ * not read, then all passing), alphabetically within each.
+ * Returns `{ cards, quiet }`: the bands with an open pull request or a problem, and the quiet ones (merged, no pull
+ * request, not on GitHub) for the fold line. On "mine" only your pull requests in the folder's repositories count
+ * (`minePrs`). A filter keeps the matching lines (a band whose name matches keeps all) and draws every match, quiet or not.
+ */
+/** Bands of one urgency go by repository name, then owner, without regard to case: easy to find by eye, and steady
+ * while their pull requests change. */
+const lower = (s) => String(s ?? "").toLowerCase();
+const byName = (a, b) => {
+    const [x, y] = [lower(a.name) + "\u0000" + lower(a.owner), lower(b.name) + "\u0000" + lower(b.owner)];
+    return x < y ? -1 : x > y ? 1 : 0;
+};
+
+export function prCards(data, tab, filter = "") {
+    const text = String(filter ?? "").trim().toLowerCase();
+    const bands = new Map();
+    const bandFor = (key, slug, fallback) => {
+        if (!bands.has(key))
+            bands.set(key, {
+                key,
+                slug: slug ?? null,
+                name: slug ? slug.split("/").pop() : fallback,
+                owner: slug ? slug.split("/")[0] : null,
+                parked: null,
+                branches: [],
+                at: bands.size,
+                items: [],
+            });
+        return bands.get(key);
+    };
+    if (tab === "mine") {
+        for (const pr of minePrs(data))
+            bandFor(pr.slug ?? pr.url, pr.slug, pr.slug ?? "?").items.push({ kind: "pr", key: pr.url, pr, where: null });
+    } else {
+        for (const repo of data?.repos ?? []) {
+            const where = repo.name ?? null,
+                band = bandFor(repo.slug ?? repo.path, repo.slug, String(repo.name ?? repo.path).split("/").pop());
+            if (repo.branch && !band.branches.includes(repo.branch)) band.branches.push(repo.branch);
+            if (repo.pr) {
+                const same = band.items.find((item) => item.kind === "pr" && item.pr.url === repo.pr.url);
+                if (same) same.where = [same.where, where].filter(Boolean).join(", ");
+                else band.items.push({ kind: "pr", key: repo.pr.url, pr: repo.pr, where });
+            } else if (repo.status === "loading")
+                band.items.push({ kind: "loading", key: repo.path, branch: repo.branch, where });
+            else if (repo.status === "error")
+                band.items.push({ kind: "error", key: repo.path, branch: repo.branch, where, text: repo.err || "GitHub did not answer" });
+            else if (repo.status === "nopr" && !repo.onDefault)
+                band.items.push({ kind: "nopr", key: repo.path, branch: repo.branch, where });
+            else if (repo.status === "noremote" || repo.status === "notgithub")
+                band.parked = repo.status === "noremote" ? "no remote" : "not on GitHub";
+        }
+    }
+    const urgency = (item) => URGENCY[item.kind === "pr" ? prState(item.pr) : item.kind];
+    let all = [...bands.values()];
+    if (text)
+        all = all.flatMap((band) => {
+            if (holds(text, band.slug, band.name)) return [band];
+            const items = band.items.filter((item) =>
+                item.kind === "pr" ? prMatches(item.pr, text) || holds(text, item.where) : holds(text, item.branch, item.where),
+            );
+            return items.length ? [{ ...band, items }] : [];
+        });
+    for (const band of all) {
+        band.items = band.items
+            .map((item, at) => ({ item, at }))
+            .sort((a, b) => urgency(a.item) - urgency(b.item) || a.at - b.at)
+            .map(({ item }) => item);
+        band.rank = band.items.length ? Math.min(...band.items.map(urgency)) : QUIET + (band.parked ? 1 : 0);
+        band.prs = band.items.filter((item) => item.kind === "pr").map((item) => item.pr);
+    }
+    all.sort((a, b) => a.rank - b.rank || byName(a, b) || a.at - b.at);
+    if (text) return { cards: all, quiet: [] };
+    return { cards: all.filter((band) => band.rank < QUIET), quiet: all.filter((band) => band.rank >= QUIET) };
+}
+
+/** Never display an old, unscoped Mine result. */
+export function minePrs(data) {
+    if (!Array.isArray(data?.inFolder)) return [];
+    const allowed = new Set(data.inFolder);
+    return (data.prs ?? []).filter((pr) => pr.state === "OPEN" && allowed.has(pr.slug?.toLowerCase()));
 }
 
 /** The checks chip: null while checks are unknown, `no checks yet` for an empty rollup, else the summary. */

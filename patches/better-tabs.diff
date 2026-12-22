@@ -19,3 +19,41 @@
      const preview = this.dragPreview(t);
      if (preview) bar.child(preview);
      return bar;
+--- a/views/menu.js
++++ b/views/menu.js
+@@ -16,11 +16,15 @@
+     const tooltip = entry.tooltip ?? label;
+     const dropHere =
+       !menu && drag?.active && drag.target?.kind === "toolbar" && drag.target.id === entry.id;
++    // Local patch: props.buttonLabels false shows a toolbar button with an icon as the icon alone,
++    // its label moving to the tooltip. The ⋮ menu keeps its labels.
++    const bare = !menu && Boolean(entry.icon) && props()?.buttonLabels === false;
+     const button = h_flex()
+       .id(`action-${entry.id}`)
+       .relative()
+       .h(menu ? 32 : 26)
+-      .px(8)
++      .when(bare, (el) => el.w(26).justify_center())
++      .when(!bare, (el) => el.px(8))
+       .gap(5)
+       .flex_none()
+       .items_center()
+@@ -34,11 +38,13 @@
+       .cursor_pointer()
+       .hover((s) => s.bg(t.hover))
+       .when(drag?.active && drag.id === entry.id && !menu, (el) => el.opacity(0.35))
+-      .when(Boolean(entry.icon), (el) => el.child(Icon(entry.icon)))
+-      .child(
+-        div()
+-          .when(menu, (el) => el.flex_1().min_w(0).truncate())
+-          .child(label),
++      .when(Boolean(entry.icon), (el) => el.child(Icon(entry.icon, bare ? 16 : 14)))
++      .when(!bare, (el) =>
++        el.child(
++          div()
++            .when(menu, (el) => el.flex_1().min_w(0).truncate())
++            .child(label),
++        ),
+       )
+       .when(dropHere, (el) => el.child(DropLine(drag.target.after)))
+       .when(menu, (el) => el.child(this.pinButton(entry)));

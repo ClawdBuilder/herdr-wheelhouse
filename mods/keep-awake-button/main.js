@@ -4,7 +4,9 @@
 //    request and publishes "jig-keep-awake.active". Click: on/off. Right-click: the three modes.
 //  - "window-buttons": minimize, maximize/restore, close, for Windows and Linux (macOS draws its own), so they can
 //    sit at the far right after other blocks. Better Tabs is told not to draw its own with props.windowButtons false.
-// props: { view?, bg?: theme color behind the block, borderBottom?: true for a 1px border line at the bottom }
+// props: { view?, bg?: theme color behind the block, borderBottom?: true for a 1px border line at the bottom,
+//          top?: px from the top to pin the buttons at, so they stay on a wrapping tab bar's first line
+//          (else centred) }
 
 import { h_flex } from "gpui-base";
 import { div, svg, View } from "gpui-kit";
@@ -84,7 +86,8 @@ export default class KeepAwakeButton extends View {
         const p = props() ?? {};
         const bar = h_flex()
             .size_full()
-            .items_center()
+            .when(typeof p.top === "number", (el) => el.items_start().pt(p.top))
+            .when(typeof p.top !== "number", (el) => el.items_center())
             .when(Boolean(p.bg), (el) => el.bg(t[p.bg] ?? p.bg))
             .when(p.borderBottom === true, (el) => el.border_b(1).border_color(t.border));
         if (p.view === "window-buttons") return bar.justify_end().gap(6).pr(10).children(this.windowButtons(t));

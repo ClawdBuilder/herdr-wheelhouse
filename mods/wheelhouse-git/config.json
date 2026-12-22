@@ -1,0 +1,8 @@
+{
+    "newBranchPrefix": "feature/",
+    "baseBranch": null,
+    "remote": "origin",
+    "networkTimeoutSeconds": 60,
+    "rowDetail": "compact",
+    "refreshSeconds": 60
+}

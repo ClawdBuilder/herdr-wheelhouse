@@ -1,6 +1,7 @@
 // Checks what Herdr would load from this repo, without Herdr: every JSON file parses, every mod script
-// is valid ES module syntax, and every patch in patches/ applies to the upstream commit pinned in
-// patches/upstream.json. Needs Node 22+, git, and network access to raw.githubusercontent.com.
+// is valid ES module syntax, the Changes and PR & CI panels share one kit, and every patch in patches/
+// applies to the upstream commit pinned in patches/upstream.json. Needs Node 22+, git, and network
+// access to raw.githubusercontent.com.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +34,13 @@ for (const file of files(ROOT, (name) => name.endsWith(".json"))) {
     }
 }
 
-// 2. Mod scripts are valid ES modules (syntax only; "herdr" and "gpui-kit" exist only inside Herdr).
+// 2. The panels' shared files are one design: the same bytes in wheelhouse-git and wheelhouse-prs.
+for (const shared of ["panel-kit.js", "panel-header.js", "refresh.js"]) {
+    const [a, b] = ["wheelhouse-git", "wheelhouse-prs"].map((mod) => readFileSync(path.join(ROOT, "mods", mod, shared)));
+    if (!a.equals(b)) fail(`mods/*/${shared}`, "differs between wheelhouse-git and wheelhouse-prs; copy one over the other");
+}
+
+// 3. Mod scripts are valid ES modules (syntax only; "herdr" and "gpui-kit" exist only inside Herdr).
 const scratch = mkdtempSync(path.join(tmpdir(), "wheelhouse-check-"));
 try {
     for (const file of files(path.join(ROOT, "mods"), (name) => name.endsWith(".js"))) {
@@ -46,7 +53,7 @@ try {
         }
     }
 
-    // 3. Patches apply to their pinned upstream files.
+    // 4. Patches apply to their pinned upstream files.
     const pins = JSON.parse(readFileSync(path.join(ROOT, "patches", "upstream.json"), "utf8"));
     for (const [patch, pin] of Object.entries(pins)) {
         const dir = path.join(scratch, patch);

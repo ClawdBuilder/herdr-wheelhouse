@@ -9,14 +9,15 @@ export const DEFAULT_REFRESH_SECONDS = 60;
 /** Flags every read-only git command uses: no optional locks and no fsmonitor side effects. */
 export const GIT_READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 
-/** Herdr caps exec at 10 minutes: a read's timeout stays below it. */
+/** Herdr 0.1.14 caps exec at 10 minutes; keep the shell below it and the outer deadline just after, so the shell's own
+ *  timeout fires first and the result can say what happened. */
 export function execBudget(timeoutMs) {
     const shellSeconds = Math.min(Math.max(1, Math.round((timeoutMs ?? 20_000) / 1000)), 595);
     const shellTimeoutMs = shellSeconds * 1000;
     return { shellSeconds, shellTimeoutMs, herdrTimeoutMs: Math.min(600_000, shellTimeoutMs + 5000) };
 }
 
-/** Run one command for a panel, directly, with Herdr's timeout. A timeout is returned as code 124 and every result
+/** Run one command for a panel, straight through Herdr's exec. A timeout is returned as code 124 and every result
  *  carries the command name. */
 export async function run(exec, cmd, args, { cwd, on, seconds = 20 } = {}) {
     const budget = execBudget(seconds * 1000);
@@ -220,11 +221,15 @@ export function friendlyError(result, { what = "Reading", follow = false } = {})
     return first;
 }
 
-/** Whether `path` is the folder `root` or inside it. */
+/** Whether `path` is the folder `root` or inside it. A Windows folder (a drive letter, or backslashes) may come with
+ *  backslashes or slashes and in any case: Herdr may name C:\Users\me c:\users\me where git says C:/Users/me. */
 export function insideFolder(path, root) {
-    if (typeof path !== "string" || typeof root !== "string" || root === "") return false;
-    const base = root.replace(/\/+$/, "");
-    return path === base || path.startsWith(`${base}/`);
+    if (typeof path !== "string" || typeof root !== "string" || path === "" || root === "") return false;
+    const windows = [path, root].some((said) => /^[A-Za-z]:|\\/.test(said));
+    const key = (said) => (windows ? said.replace(/\\/g, "/").toLowerCase() : said);
+    const base = key(root).replace(/\/+$/, ""),
+        here = key(path);
+    return here === base || here.startsWith(`${base}/`);
 }
 
 /** Whether a terminal inside `root` went from working to idle or done since the previous reading. */

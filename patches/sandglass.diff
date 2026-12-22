@@ -221,7 +221,30 @@
  export const collect = collectOpenCode;
 --- a/state.js
 +++ b/state.js
-@@ -32,6 +32,8 @@
+@@ -13,6 +13,13 @@
+ const isKept = (old, now) =>
+   hasReadings(old) && now - (old.updatedAt ?? 0) < KEEP_MISSING_MS;
+ 
++// Local patch: a rate-limited provider keeps its last reading for 2 h, as its back-off reaches 30 min.
++const KEEP_LIMITED_MS = 2 * 60 * 60 * 1_000;
++const isKeptLimited = (old, fresh, now) =>
++  fresh.message?.includes('Rate limited') &&
++  hasReadings(old) &&
++  now - (old.updatedAt ?? 0) < KEEP_LIMITED_MS;
++
+ const staleMessage = (message) => {
+   if (message?.includes('Rate limited')) {
+     return 'Rate limited; showing last known values';
+@@ -24,7 +31,7 @@
+   const before = new Map(previous.map((p) => [p.id, p]));
+   const merged = list.map((p) => {
+     const old = before.get(p.id);
+-    return p.status === 'unavailable' && isKept(old, now)
++    return p.status === 'unavailable' && (isKept(old, now) || isKeptLimited(old, p, now))
+       ? { ...old, message: staleMessage(p.message), stale: true }
+       : p;
+   });
+@@ -32,6 +39,8 @@
    const read = new Set(list.map((p) => p.id));
    for (const old of previous) {
      if (read.has(old.id)) continue;
@@ -230,3 +253,163 @@
      if (!slow && SLOW_PROVIDERS.has(old.id)) {
        merged.push(old);
      } else if (isKept(old, now)) {
+--- a/main.js
++++ b/main.js
+@@ -7,6 +7,7 @@
+   home,
+   knownAgents,
+   layout,
++  props,
+   readTextFile,
+   run,
+   theme,
+@@ -584,7 +585,12 @@
+       .id('sandglass-root')
+       .size_full()
+       .min_h(0)
+-      .bg(t.chrome)
++      // Local patch: props.frame gives the panel the rounded, bordered frame the panels beside it
++      // use (Files, Changes, PRs) in place of a flat chrome fill.
++      .when(props()?.frame === true, (el) =>
++        el.rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border),
++      )
++      .when(props()?.frame !== true, (el) => el.bg(t.chrome))
+       .on_size_change((size, later) => {
+         const next = Math.round(size.width);
+         if (Math.abs(next - this.width) < 4) {
+--- a/context.js
++++ b/context.js
+@@ -1,7 +1,10 @@
+ // host = { appHome, exec, fetch, home, knownAgents?, now, platform,
+ //   readTextFile, settings? }
+ const MOD_DIR = 'mods/sandglass';
+-const COOLDOWN_MS = 5 * 60 * 1_000;
++// Local patch: a provider that keeps answering 429 waits longer each time (10, 20, then 30 min) instead of
++// 5 min. Anthropic's usage endpoint asks for about 6 min (Retry-After), and Herdr's fetch does not show that
++// header, so a 5 min cooldown asked again too early. A good reading resets the wait.
++const BACKOFF_MS = [10, 20, 30].map((minutes) => minutes * 60 * 1_000);
+ 
+ const REPEATED_SLASHES = /\/{2,}/gu;
+ 
+@@ -58,6 +61,7 @@
+ 
+ export const createContext = (host) => {
+   const cooling = new Map();
++  const streaks = new Map(); // Local patch: 429s in a row, per provider
+   // Per provider, where the last accepted login came from (a file path or a
+   // command), never the token itself.
+   const sources = new Map();
+@@ -73,7 +77,7 @@
+     return path.startsWith('~/') ? inHome(path.slice(2)) : trimSlashes(path);
+   };
+ 
+-  const report = (provider, parsed) => ({
++  const report = (provider, parsed) => (streaks.delete(provider.id), {
+     ...provider,
+     message: null,
+     note: parsed?.note ?? null,
+@@ -95,10 +99,21 @@
+     windows: [],
+   });
+ 
+-  const rateLimited = (provider) =>
+-    unavailable(provider, 'Rate limited; retrying shortly');
++  // Local patch: the card says when the next read is due.
++  const rateLimited = (provider) => {
++    const until = cooling.get(provider.id) ?? 0;
++    const minutes = Math.ceil((until - now()) / 60_000);
++    return unavailable(
++      provider,
++      minutes > 0 ? `Rate limited; next try in ${minutes} min` : 'Rate limited; retrying shortly',
++    );
++  };
+ 
+-  const cool = (id) => cooling.set(id, now() + COOLDOWN_MS);
++  const cool = (id) => {
++    const streak = (streaks.get(id) ?? 0) + 1;
++    streaks.set(id, streak);
++    cooling.set(id, now() + BACKOFF_MS[Math.min(streak, BACKOFF_MS.length) - 1]);
++  };
+ 
+   const readText = async (file) => {
+     try {
+@@ -141,6 +156,8 @@
+       return body;
+     },
+     helper: (name) => joinPath(host.appHome(), MOD_DIR, name),
++    // Local patch: a file in Herdr's app folder (claude-usage-tap.js writes one there).
++    appFile: (name) => joinPath(host.appHome(), name),
+     inHome,
+ 
+     isCooling: (id) => {
+--- a/providers/claude.js
++++ b/providers/claude.js
+@@ -17,6 +17,10 @@
+ // treated as unused and gets no card.
+ const UNUSED_AFTER_MS = 24 * 60 * 60 * 1_000;
+ const PERSONAL_PLANS = new Set(['claude_free', 'claude_max', 'claude_pro']);
++// Local patch: the plan usage Claude Code's status line saw (claude-usage-tap.js), per account. Fresh, it
++// stands in for the usage endpoint, which rate-limits; older, it fills in when the endpoint fails.
++const TAP_FILE = 'sandglass-claude-usage.json';
++const TAP_FRESH_MS = 10 * 60 * 1_000;
+ 
+ // Every Claude profile, with where Claude Code caches its usage.
+ const claudeProfiles = async (ctx) => {
+@@ -106,20 +110,42 @@
+   };
+ };
+ 
++// Local patch: the windows Claude Code last saw for this profile's account, or null. Windows past their reset
++// are left out.
++const claudeTap = async (ctx, card, { document, plan }) => {
++  const account = document?.oauthAccount?.accountUuid;
++  const kept = account ? (await ctx.readJson(ctx.appFile(TAP_FILE)))?.[account] : null;
++  if (!kept) return null;
++  const body = {};
++  let at = 0;
++  for (const key of ['five_hour', 'seven_day']) {
++    const seen = kept[key];
++    if (typeof seen?.used_percentage !== 'number' || !(seen.resets_at * 1_000 > ctx.now())) continue;
++    body[key] = { utilization: seen.used_percentage, resets_at: new Date(seen.resets_at * 1_000).toISOString() };
++    at = Math.max(at, Number(seen.at) || 0);
++  }
++  const parsed = parseClaude(body, { plan });
++  if (parsed.windows.length === 0 || !at) return null;
++  return { ...ctx.report(card, parsed), note: 'From Claude Code', updatedAt: at };
++};
++
+ const collectProfile = async (ctx, profile, { document, name }) => {
+   const oauth = await claudeOauth(ctx, profile);
+   const card = { ...provider, id: profile.id, name };
+-  if (ctx.isCooling(card.id)) return ctx.rateLimited(card);
++  // Local patch: Claude Code's own reading first; the endpoint only when it is old or missing.
++  const tapped = await claudeTap(ctx, card, { document, plan: oauth?.subscriptionType ?? null });
++  if (tapped && ctx.now() - tapped.updatedAt < TAP_FRESH_MS) return tapped;
++  if (ctx.isCooling(card.id)) return tapped ?? ctx.rateLimited(card);
+   if (!oauth?.accessToken) {
+     return profile.isDefault
+-      ? claudeCache(ctx, card, { document, plan: null })
+-      : null;
++      ? (claudeCache(ctx, card, { document, plan: null }) ?? tapped)
++      : tapped;
+   }
+ 
+   const plan = oauth.subscriptionType ?? null;
+   const expiresAt = epochMs(oauth.expiresAt);
+   if (expiresAt !== null && expiresAt <= ctx.now() + 30_000) {
+-    const cached = claudeCache(ctx, card, { document, plan });
++    const cached = claudeCache(ctx, card, { document, plan }) ?? tapped;
+     if (cached) return cached;
+     if (ctx.now() - expiresAt > UNUSED_AFTER_MS) return null;
+     return ctx.unavailable(card, 'Run Claude Code to refresh the login');
+@@ -140,7 +166,9 @@
+     const cached = isAuthError(error)
+       ? claudeCache(ctx, card, { document, plan })
+       : null;
+-    return cached ?? ctx.failed(card, error, 'Run Claude Code to sign in');
++    // Local patch: failed() also starts the back-off on a 429; Claude Code's older reading still shows.
++    const failure = ctx.failed(card, error, 'Run Claude Code to sign in');
++    return cached ?? tapped ?? failure;
+   }
+ };
+ 

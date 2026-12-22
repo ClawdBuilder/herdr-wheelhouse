@@ -1,34 +1,50 @@
 // Wheelhouse's PR & CI panel, started as jig-herdr's jig-prs.
 // PR & CI for the space's folder. Inside one git repository: that repository's pull requests. On a folder that holds
-// many repositories (and worktrees): the open pull request of every repository that is on a feature branch, and, on the
-// second tab, all of yours. Read-only: only `gh` reads and `git` reads. Everything runs on the space's machine
+// many repositories (and worktrees): a band per GitHub repository with the pull request of each of its checkouts on a
+// feature branch, and, on the second tab, all of yours, by repository. Drawn with the Changes panel's kit (panel-kit.js,
+// the same file in both mods). Read-only: only `gh` reads and `git` reads. Everything runs on the space's machine
 // (`on`), except opening a link, which goes to this computer's browser.
 
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { div, svg, View } from "gpui-kit";
 import * as fs from "fs/promises";
-import { appHome, exec, layout, readTextFile, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import {
+    appHome,
+    exec,
+    layout,
+    props as modProps,
+    readTextFile,
+    setShared,
+    shared,
+    spaces,
+    terminals,
+    theme,
+    window,
+} from "herdr";
 import { location, readFollow, writeFollow } from "./follow.js";
 import {
+    applyChecks,
     batches,
+    branchPr,
+    branchResult,
     branchesQuery,
     checkCount,
     checkSummary,
-    checksOf,
     checksQuery,
-    checksText,
     contextKeyOf,
     countOf,
-    currentGeneration,
     describeLine,
     ghError,
     githubUrl,
     graphqlArgs,
     inParallel,
     isOnScreen,
+    lookupKey,
     parseRepos,
-    prGroups,
-    prRowDetail,
+    minePrs,
+    prCards,
+    prMatches,
+    prState,
     readBranches,
     REFS_FORMAT,
     REVIEW,
@@ -45,17 +61,20 @@ import {
 } from "./lib.js";
 import { panelError, panelHeader } from "./panel-header.js";
 import {
-    contextCard,
-    footer,
-    groupHeader,
-    groupOpen,
+    band,
+    bandLine,
+    branchChip,
+    countBadge,
+    countChip,
+    emptyLine,
+    foldLine,
+    followToggle,
+    linkButton,
     moveActive,
-    pill,
-    primaryButton,
-    row,
-    secondaryButton,
+    sectionHeader,
     segmented,
     skeleton,
+    TEXT,
 } from "./panel-kit.js";
 import {
     focusRegained,
@@ -69,14 +88,30 @@ import {
     terminalFinished,
 } from "./refresh.js";
 
-const onScreen = () => isOnScreen(layout(), "wheelhouse-prs");
+const onScreen = () => {
+    const win = window();
+    return !!win && win.visible !== false && isOnScreen(layout(), "wheelhouse-prs");
+};
 const GH_AT_ONCE = 4; // reads (or batches of them) running at once
 const BRANCHES_PER_READ = 8; // Workspace: branches looked up in one GitHub request
 const CHECKS_PER_READ = 7; // Mine: pull requests whose checks come in one GitHub request
 const OPEN_PAGE = 30;
 const JSON_FIELDS =
-    "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,headRefName,updatedAt,author,mergeable,additions,deletions,changedFiles";
+    "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,headRefName,headRepository,updatedAt,author,mergeable,additions,deletions,changedFiles";
 const icon = (name) => `mods/workspace-chrome/${name}.svg`;
+const OWN = (name) => `mods/wheelhouse-prs/${name}.svg`;
+const CARD_ROWS = 6; // lines a band draws before its "Show all"
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// A state's mark and its theme colour: a failure, checks running, not read yet, all passing, merged or closed.
+const STATE = {
+    fail: { mark: "✕", color: "ansi1", tip: "Needs fixing" },
+    pending: { mark: "●", color: "ansi3", tip: "Checks running" },
+    unknown: { mark: "○", color: "dim", tip: "No confirmed check result" },
+    pass: { mark: "✓", color: "ansi2", tip: "Checks passed" },
+    merged: { mark: "✓", color: "dim", tip: "Merged" },
+    closed: { mark: "–", color: "dim", tip: "Closed" },
+};
+const BUCKET_COLOR = { fail: "ansi1", pending: "ansi3", pass: "ansi2", skip: "dim" };
 
 // Inside one repository: its branch's PR plus the others listed.
 const prCount = (data) => (data ? (data.here ? 1 : 0) + (data.list?.length ?? 0) : 0);
@@ -101,14 +136,18 @@ const MARK = { fail: "×", pending: "•", pass: "✓", skip: "–" };
 /** The cache lives in the mod's own localStorage, so a restart shows the last result at once. */
 function loadCache() {
     try {
-        return JSON.parse(localStorage.getItem("cache") ?? "{}");
+        const cache = JSON.parse(localStorage.getItem("cache") ?? "{}");
+        // Earlier snapshots could include account-wide Mine results and raw remote URLs.
+        if (cache?.version === 3 && cache.entries) return cache.entries;
+        localStorage.removeItem("cache");
+        return {};
     } catch {
         return {};
     }
 }
 function saveCache(cache) {
     try {
-        localStorage.setItem("cache", JSON.stringify(cache));
+        localStorage.setItem("cache", JSON.stringify({ version: 3, entries: cache }));
     } catch {
         // storage full or unavailable: the panel just loads again next time
     }
@@ -125,10 +164,15 @@ function _friendly(text) {
     return line;
 }
 
-/** The folder to look at and the machine it is on: the shown space's folder, else where its first terminal is. */
+/** The folder to look at and the machine it is on: the shown space's folder, else where its first terminal is. A
+ * block's props.root (props.on its machine) pins the panel to one folder instead, as a preview does. */
 function whereToLook() {
     const space = spaces().find((s) => s.active);
-    return location(readFollow(space?.id));
+    const follow = readFollow(space?.id);
+    const pinned = modProps()?.root;
+    if (typeof pinned === "string" && pinned)
+        return { root: pinned.replace(/\\/g, "/"), on: modProps()?.on ?? null, space: space?.id, follow };
+    return location(follow);
 }
 
 /** Links open on this computer, not on the machine that holds the repositories, so there is no `on`. */
@@ -139,10 +183,16 @@ function openLink(url) {
     exec(opener, [url]).catch(() => {});
 }
 
+/** `gh` could not be started: Herdr runs commands with the PATH its service started with, not a terminal's, so a gh
+ * that only a shell's rc file puts on the PATH (a mise or brew shim) is not found. */
+const GH_MISSING =
+    "Herdr can't start gh on this machine: it isn't on the PATH Herdr runs commands with. Install gh there, or link it into a folder on that PATH (such as ~/.local/bin).";
+
 /** `gh` with json output: `{ data }` or `{ err, auth, net, none }`. "No pull request for this branch" is `none`. Run
  * directly, with Herdr's timeout: `gh` asks nothing when no terminal is attached. */
 async function gh(args, on) {
     const result = await runCommand(exec, "gh", args, { on, seconds: 30 });
+    if (result.code === 127) return { err: GH_MISSING, auth: true, net: false, none: false };
     if (result.code !== 0) {
         if (result.timedOut || result.code === 124)
             return { err: friendlyError(result, { what: "Reading GitHub" }), auth: false, net: true, none: false };
@@ -171,6 +221,7 @@ async function graphql(read, on) {
         body = JSON.parse(result.stdout || "null");
     } catch {}
     if (body?.data) return { data: body.data, errors: body.errors ?? [] };
+    if (result.code === 127) return { err: GH_MISSING, auth: true, net: false };
     if (result.timedOut || result.code === 124)
         return { err: friendlyError(result, { what: "Reading GitHub" }), auth: false, net: true };
     const failure = ghError(result.stderr || body?.errors?.[0]?.message || "gh failed");
@@ -193,7 +244,7 @@ async function discoverHere(root) {
         async ({ path, i }) => {
             const [refs, remotes] = await Promise.all([
                 git(path, ["for-each-ref", `--format=${REFS_FORMAT}`, "refs/heads", "refs/remotes/origin/HEAD"]),
-                git(path, ["config", "--get-regexp", "^remote\\..*\\.url$"]),
+                git(path, ["config", "--get-regexp", "^(remote\\..*\\.url|branch\\..*\\.herdr-pr)$"]),
             ]);
             lines[i] = describeLine(path, refs.stdout, remotes.stdout);
         },
@@ -252,7 +303,6 @@ const _link = (t, id, label, onClick) =>
 export default class RepoPullRequests extends View {
     init(_props, cx) {
         this.cache = loadCache();
-        this.generation = 0;
         this.tab = "main";
         this.expanded = new Set();
         this.folded = new Set();
@@ -260,10 +310,27 @@ export default class RepoPullRequests extends View {
         this.showNoPr = false;
         this.showParked = false;
         this.showMerged = false;
-        this.opened = new Set();
-        this.activePr = null;
+        this.cardOpen = new Map(); // band key -> the person's open or folded choice
+        this.cardAll = new Set(); // bands showing every line, past CARD_ROWS
+        this.allChecks = new Set(); // pull requests showing every check, not only those needing attention
+        this.quietOpen = false;
+        this.activePr = null; // the keyboard's band
+        this.cardKeys = [];
+        this.filter = "";
+        this.input = InputState.new({ placeholder: "Filter PRs, repos and branches" });
+        this.input.on("change", (_e, cx) => {
+            this.filter = this.input.value();
+            cx.notify();
+        });
+        this.input.on("focus", (_e, cx) => {
+            this.typing = true;
+            cx.notify();
+        });
+        this.input.on("blur", (_e, cx) => {
+            this.typing = false;
+            cx.notify();
+        });
         this.keys = cx.focus_handle();
-        this.fetching = new Set();
         this.refreshState = new RefreshState();
         this.configAt = 0;
         this.refreshScheduler = new RefreshScheduler({ seconds: refreshSeconds(this.config, 180) });
@@ -278,8 +345,9 @@ export default class RepoPullRequests extends View {
 
     /** A first read that does not wait for the one-second timer. */
     initialRead(cx) {
-        if (!this.where?.root) return;
+        if (!this.where?.root || !onScreen()) return;
         this.seen = true;
+        this.contextChanged = false;
         cx.spawn(async (cx) => {
             if (this.where?.root) this.load(cx);
         });
@@ -292,14 +360,14 @@ export default class RepoPullRequests extends View {
         this.loadedContext = null;
         this.lastRaw = {};
         this.readGeneration++;
+        this.fetching = new Set();
         this.refreshState.cancel();
         this.loading = false;
         this.contextChanged = true;
         this.error = null;
         this.data = {};
         this.loadedAt = {};
-        this.triedAt = {};
-        this.single = this.cache[`${where.on}|${where.root}|kind`]?.data ?? null;
+        this.single = this.cache[this.cacheKey("kind")]?.data ?? null;
         if (this.single === null) return;
         for (const tab of ["main", "mine"]) {
             const cached = this.cache[this.cacheKey(tab)];
@@ -312,26 +380,28 @@ export default class RepoPullRequests extends View {
     }
 
     cacheKey(tab) {
-        return ["v2", this.where.on, this.where.root, this.single ? "s" : "w", tab].join("|");
+        return JSON.stringify([this.where.on, this.where.root, tab === "kind" ? null : this.single, tab]);
     }
 
     /** Runs every second and is cheap; the `gh` work only starts while the panel is on screen. Not called from `render`,
      * since loading notifies and `render` may not. */
     tick(cx) {
+        if (!onScreen()) {
+            this.seen = false;
+            return;
+        }
+        const appeared = !this.seen;
+        this.seen = true;
         this.refreshState.tick(Date.now(), () => cx.notify());
         const where = whereToLook();
-        if (contextKeyOf(where) !== this.contextKey) {
-            this.enter(where);
-            this.refreshScheduler.trigger();
+        if (contextKeyOf(where) !== this.contextKey) this.enter(where);
+        if (this.contextChanged) {
+            this.contextChanged = false;
             this.load(cx);
             cx.notify();
-        }
+        } else if (appeared && !this.loading) this.refreshScheduler.trigger();
         this.updateBadge();
-        const seen = onScreen();
-        const appeared = seen && !this.seen;
-        this.seen = seen;
-        if (!seen || !this.where?.root) return;
-        if (appeared) this.refreshScheduler.trigger();
+        if (!this.where?.root) return;
         this.loadConfig(cx);
         this.refreshScheduler.setSeconds(refreshSeconds(this.config, 180));
         const active = window()?.active === true;
@@ -344,11 +414,8 @@ export default class RepoPullRequests extends View {
     }
 
     updateBadge() {
-        const failing = new Set();
-        for (const d of Object.values(this.data)) {
-            const prs = [...(d?.repos?.map((r) => r.pr) ?? []), ...(d?.prs ?? []), d?.here, ...(d?.list ?? [])];
-            for (const pr of prs) if (pr?.state === "OPEN" && countOf(pr, "fail")) failing.add(pr.url);
-        }
+        // Mirror the current tab. A cached failure in the other tab may already be fixed.
+        const failing = new Set(this.shownPrs().filter((pr) => pr.state === "OPEN" && prState(pr) === "fail").map((pr) => pr.url));
         publishBadge(failing.size);
     }
 
@@ -373,17 +440,15 @@ export default class RepoPullRequests extends View {
 
     /** One load of the shown tab: never two at once, and a result for a folder that is no longer shown is dropped. */
     load(cx, user = false) {
-        if (!this.where?.root) return;
+        if (!this.where?.root || !onScreen()) return;
         const { root, on } = this.where;
         const contextKey = this.contextKey;
         const tab = this.tab;
-        const generation = ++this.generation;
         if (!this.refreshState.start({ user, first: this.data[tab] === undefined, notify: () => cx.notify() })) return;
         this.refreshScheduler.sweep();
         this.loading = true;
         const pendingBefore = this.loadedContext !== contextKey;
         this.changedThisRead = false;
-        this.triedAt[tab] = Date.now();
         const run = ++this.readGeneration;
         cx.spawn(async (cx) => {
             try {
@@ -395,16 +460,29 @@ export default class RepoPullRequests extends View {
                     if (run !== this.readGeneration) return;
                     if (found.code !== 0) throw Object.assign(new Error(found.stderr || `exit ${found.code}`), found);
                     if (contextKey !== this.contextKey) return;
+                    if (!onScreen()) {
+                        this.contextChanged = true;
+                        return;
+                    }
                     const discovery = parseRepos(found.stdout);
+                    if (this.single !== discovery.single) {
+                        this.data = {};
+                        this.lastRaw = {};
+                        this.loadedAt = {};
+                    }
                     this.single = discovery.single;
-                    saveCache(remember(this.cache, `${on}|${root}|kind`, discovery.single));
+                    remember(this.cache, this.cacheKey("kind"), discovery.single);
                     let data;
                     if (discovery.single) data = await this.loadOne(discovery, tab);
-                    else if (tab === "mine") data = await this.loadMine(cx, contextKey, early);
+                    else if (tab === "mine") data = await this.loadMine(cx, contextKey, early, discovery);
                     else data = await this.loadWorkspace(cx, discovery, root, contextKey);
                     if (run !== this.readGeneration || contextKey !== this.contextKey) return;
+                    if (!onScreen() || data?.repos?.some((repo) => repo.status === "loading")) {
+                        this.contextChanged = true;
+                        return;
+                    }
+                    if (this.error) this.changedThisRead = true;
                     this.error = null;
-                    if (!currentGeneration(generation, this.generation)) return;
                     const raw = JSON.stringify(data);
                     const same = this.lastRaw[tab] === raw && this.loadedContext === contextKey;
                     this.loadedContext = contextKey;
@@ -415,6 +493,7 @@ export default class RepoPullRequests extends View {
                         this.changedThisRead = true;
                         saveCache(remember(this.cache, this.cacheKey(tab), data));
                     } else if (pendingBefore) this.changedThisRead = true;
+                    this.updateBadge();
                 })();
                 await work;
             } catch (e) {
@@ -428,8 +507,8 @@ export default class RepoPullRequests extends View {
                     this.loading = false;
                     const wasBusy = this.refreshState.busy;
                     if (this.refreshState.finish()) {
-                        this.triedAt[tab] = 0;
-                        this.refreshScheduler.trigger();
+                        if (this.tab !== tab) this.load(cx, true);
+                        else this.refreshScheduler.trigger();
                     }
                     if (this.changedThisRead || wasBusy) cx.notify();
                 }
@@ -441,26 +520,31 @@ export default class RepoPullRequests extends View {
     /** Workspace tab: each repository on a feature branch gets its branch's pull request and checks. The rows appear at
      * once as "Looking up…" and fill in as each batch of branches returns. */
     async loadWorkspace(cx, discovery, root, contextKey) {
+        const run = this.readGeneration;
         const repos = workspaceRowsFor(discovery, root);
         const data = { repos };
-        this.workspaceGroups = prGroups(repos);
-        this.data.main = data;
-        cx.notify();
+        if (!this.data.main) {
+            this.data.main = data;
+            this.loadedContext = contextKey;
+            cx.notify();
+        }
         // Worktrees of one branch share a lookup.
         const jobs = new Map();
-        for (const repo of repos) if (repo.status === "loading") jobs.set(`${repo.slug}#${repo.branch}`, repo);
+        for (const repo of repos) if (repo.status === "loading") jobs.set(lookupKey(repo), repo);
         let fatal = null;
         await inParallel(batches([...jobs.values()], BRANCHES_PER_READ), GH_AT_ONCE, async (batch) => {
-            if (fatal || contextKey !== this.contextKey) return;
+            if (fatal || run !== this.readGeneration || contextKey !== this.contextKey || !onScreen()) return;
             const read = branchesQuery(batch);
             const reply = await graphql(read, this.where.on);
+            if (run !== this.readGeneration || contextKey !== this.contextKey) return;
             if (reply.err) {
                 if ((reply.auth || reply.net) && !fatal) fatal = reply.err;
             }
             const answers = reply.err ? null : readBranches(reply, read.where);
+            const keys = new Set(batch.map(lookupKey));
             for (const repo of repos) {
-                const key = `${repo.slug}#${repo.branch}`;
-                if (!batch.some((job) => `${job.slug}#${job.branch}` === key)) continue;
+                const key = lookupKey(repo);
+                if (!keys.has(key)) continue;
                 const found = answers?.get(key) ?? { err: reply.err };
                 repo.status = found.pr
                     ? found.pr.state === "OPEN"
@@ -474,7 +558,7 @@ export default class RepoPullRequests extends View {
                 repo.pr = found.pr ?? null;
                 repo.err = found.err ?? null;
             }
-            cx.notify();
+            if (this.data.main === data) cx.notify();
         });
         if (fatal) throw new Error(fatal);
         return data;
@@ -483,49 +567,66 @@ export default class RepoPullRequests extends View {
     /** Mine's search: every open pull request of the user, without checks. Starts before the folder is known. */
     searchMine(on) {
         const fields = "id,repository,number,title,url,isDraft,updatedAt";
-        return gh(["search", "prs", "--author=@me", "--state=open", "--json", fields, "--limit", "50"], on);
+        return gh(["search", "prs", "--author=@me", "--state=open", "--json", fields, "--limit", "1000"], on);
     }
 
-    /** Mine tab: one search for every open pull request of the user, then the checks of all of them, a few pull
-     * requests per GitHub request, the newest first. */
-    async loadMine(cx, contextKey, early = null) {
+    /** Mine tab on a folder of many repositories: one search for every open pull request of yours, kept to those in the
+     * folder's repositories (`data.inFolder`, matched by their remotes), then their checks, a few pull requests per GitHub
+     * request. Your pull requests elsewhere on GitHub are neither drawn nor read. */
+    async loadMine(cx, contextKey, early = null, discovery = null) {
+        const run = this.readGeneration;
         const reply = await (early ?? this.searchMine(this.where.on));
+        if (run !== this.readGeneration || contextKey !== this.contextKey) return;
         if (!reply.data) throw new Error(reply.err);
+        const allowed = new Set((discovery?.repos ?? []).flatMap((repo) =>
+            [repo.slug?.toLowerCase(), ...(repo.heads ?? [])]).filter(Boolean));
         const prs = reply.data
+            .filter((raw) => allowed.has(raw.repository?.nameWithOwner?.toLowerCase()))
             .map((raw) => shapePr(raw, null))
             .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
-        const data = { prs };
-        this.data.mine = data;
-        cx.notify();
-        let fatal = null;
-        const ordered = this.byRepo(prs)
-            .flatMap((group) => group.prs)
-            .filter((pr) => pr.id);
-        await inParallel(batches(ordered, CHECKS_PER_READ), GH_AT_ONCE, async (batch) => {
-            if (fatal || contextKey !== this.contextKey) return;
-            for (const pr of batch) this.fetching.add(pr.url);
+        const data = { prs, inFolder: [...allowed], limited: reply.data.length >= 1000 };
+        if (!this.data.mine) {
+            this.data.mine = data;
+            this.loadedContext = contextKey;
             cx.notify();
-            const read = await graphql(checksQuery(batch.map((pr) => pr.id)), this.where.on);
-            for (const pr of batch) this.fetching.delete(pr.url);
-            if (read.err && (read.auth || read.net)) fatal = read.err;
-            for (const node of read.data?.nodes ?? []) {
-                const pr = batch.find((p) => p.id === node?.id);
-                if (!pr) continue;
-                const fresh = shapeNode(node, pr.slug);
-                pr.checks = fresh.checks;
-                pr.review = fresh.review;
-                pr.branch = fresh.branch || pr.branch;
-            }
-            cx.notify();
-        });
+        }
+        const fatal = await this.readChecks(cx, minePrs(data), contextKey);
         if (fatal) throw new Error(fatal);
         return data;
     }
 
+    /** The checks and review of these pull requests, CHECKS_PER_READ per GitHub request and GH_AT_ONCE at once, by
+     * repository. Returns the error that stopped them (no sign-in, no network), or null. */
+    async readChecks(cx, prs, contextKey) {
+        const run = this.readGeneration;
+        const fetching = this.fetching;
+        let fatal = null;
+        const ordered = this.byRepo(prs)
+            .flatMap((group) => group.prs)
+            .filter((pr) => pr.id && !pr.checks && !this.fetching.has(pr.url));
+        await inParallel(batches(ordered, CHECKS_PER_READ), GH_AT_ONCE, async (batch) => {
+            if (fatal || run !== this.readGeneration || contextKey !== this.contextKey || !onScreen()) return;
+            for (const pr of batch) fetching.add(pr.url);
+            cx.notify();
+            const read = await graphql(checksQuery(batch.map((pr) => pr.id)), this.where.on);
+            for (const pr of batch) fetching.delete(pr.url);
+            if (run !== this.readGeneration || contextKey !== this.contextKey) return;
+            if (read.err || read.errors?.length) fatal = read.err ?? read.errors[0].message;
+            for (const node of read.data?.nodes ?? []) {
+                const pr = batch.find((p) => p.id === node?.id);
+                if (!pr) continue;
+                applyChecks(pr, shapeNode(node, pr.slug));
+            }
+            cx.notify();
+        });
+        return fatal;
+    }
+
     /** The checks and review state of one pull request, by url. Returns an error object, or null when it worked. */
     async fetchChecks(pr, cx) {
-        if (this.fetching.has(pr.url)) return null;
-        this.fetching.add(pr.url);
+        const fetching = this.fetching;
+        if (fetching.has(pr.url)) return null;
+        fetching.add(pr.url);
         cx.notify();
         try {
             const reply = await gh(
@@ -533,55 +634,58 @@ export default class RepoPullRequests extends View {
                 this.where.on,
             );
             if (!reply.data) return { message: reply.err, auth: reply.auth, net: reply.net };
-            pr.checks = checksOf(reply.data.statusCheckRollup);
-            pr.review = reply.data.reviewDecision ?? "";
-            pr.branch = reply.data.headRefName ?? pr.branch;
+            applyChecks(pr, shapePr(reply.data, pr.slug));
             return null;
         } catch (e) {
             return { message: String(e?.message ?? e) };
         } finally {
-            this.fetching.delete(pr.url);
+            fetching.delete(pr.url);
             cx.notify();
         }
     }
 
-    /** Inside one repository: the current branch's pull request, then the open ones (or only yours on the second tab),
-     * and the CI runs of the branch's last commit when it has no pull request. One GitHub request, beside a list of yours
-     * on the second tab. */
+    /** Inside one repository, Mine can identify this branch from its own results.
+     * Only the Repo tab needs the separate branch and CI queries. */
     async loadOne(discovery, tab) {
         const repo = discovery.repos[0];
         const on = this.where.on;
         if (!repo?.slug) return { none: true, branch: null, here: null, list: [], runs: null };
         const detached = repo.branch === "(detached)";
+        const common = { slug: repo.slug, branch: repo.branch, name: lastSegment(repo.path) };
+        if (tab === "mine") {
+            const args = ["pr", "list", "--repo", repo.slug, "--state", "open", "--author", "@me"];
+            const mine = await gh([...args, "--limit", "100", "--json", JSON_FIELDS], on);
+            if (!mine.data) throw new Error(mine.err);
+            const node = repo.onDefault || detached ? null : branchPr(repo, mine.data);
+            return {
+                ...common,
+                here: node ? shapePr(node, repo.slug) : null,
+                list: mine.data.filter((raw) => raw !== node).map((raw) => shapePr(raw, repo.slug)),
+                limited: mine.data.length === 100,
+            };
+        }
         const read = repoQuery(repo.slug, repo.branch, {
             here: !repo.onDefault && !detached,
-            open: tab !== "mine",
+            number: repo.number,
+            open: true,
             runs: Boolean(repo.branch) && !detached,
             page: OPEN_PAGE,
         });
-        const mineArgs = ["pr", "list", "--repo", repo.slug, "--state", "open", "--author", "@me"];
-        const [reply, mine] = await Promise.all([
-            read ? graphql(read, on) : { data: { repository: {} }, errors: [] },
-            tab === "mine" ? gh([...mineArgs, "--limit", String(OPEN_PAGE), "--json", JSON_FIELDS], on) : null,
-        ]);
+        const reply = await graphql(read, on);
         if (reply.err) throw new Error(reply.err);
-        if (mine && !mine.data) throw new Error(mine.err);
         const found = reply.data?.repository;
         if (!found) throw new Error(ghError(reply.errors?.[0]?.message ?? "GitHub did not answer.").message);
-        const hereNode = found.here?.nodes?.[0];
-        const here = hereNode ? shapeNode(hereNode, repo.slug) : null;
-        const prs = mine
-            ? mine.data.map((raw) => shapePr(raw, repo.slug))
-            : (found.open?.nodes ?? []).map((node) => shapeNode(node, repo.slug));
-        const inTab = here && (tab !== "mine" || prs.some((p) => p.n === here.n));
-        const current = inTab ? here : null;
+        const error = reply.errors?.find((e) => e.path?.[1] !== "ref");
+        if (error) throw new Error(error.message);
+        const hereNode = branchResult(repo, found, "here");
+        const current = hereNode ? shapeNode(hereNode, repo.slug) : null;
+        const prs = (found.open?.nodes ?? []).filter(Boolean).map((node) => shapeNode(node, repo.slug));
         return {
-            slug: repo.slug,
-            branch: repo.branch,
-            name: lastSegment(repo.path),
+            ...common,
             here: current,
             runs: !current && found.ref !== undefined ? suiteRuns(found.ref) : null,
-            runsError: null,
+            runsError: reply.errors?.[0]?.message ?? null,
+            limited: Boolean(found.open?.pageInfo?.hasNextPage),
             list: prs.filter((p) => p.n !== current?.n),
         };
     }
@@ -591,7 +695,7 @@ export default class RepoPullRequests extends View {
         const data = this.data[this.tab];
         if (!data) return [];
         if (data.repos) return data.repos.map((repo) => repo.pr).filter(Boolean);
-        if (data.prs) return data.prs;
+        if (data.prs) return minePrs(data);
         return [data.here, ...(data.list ?? [])].filter(Boolean);
     }
 
@@ -601,481 +705,585 @@ export default class RepoPullRequests extends View {
         return [...groups].map(([slug, list]) => ({ slug, prs: list }));
     }
 
-    flip(set, key, cx) {
-        if (!set.delete(key)) set.add(key);
-        cx.notify();
-    }
-
     // ---- drawing ----
 
-    /** One pull request: a title row that opens it, then a summary row (branch, state, counts, review) that opens the check
-     * list, then the checks that need attention, or all of them once expanded. */
-    prBlock(t, pr, key, { showBranch = true } = {}) {
-        const tint = { fail: t.blocked, pending: t.working, pass: t.done, skip: t.dim };
-        const expanded = this.expanded.has(pr.url);
-        const checks = pr.checks;
-        const counts = ["fail", "pending", "pass"].filter((bucket) => countOf(pr, bucket));
-        const attention = checks?.filter((c) => c.bucket === "fail" || c.bucket === "pending") ?? [];
-        const listed = !checks ? [] : expanded ? checks : attention.slice(0, 5);
-        const unlisted = checks ? checks.length - listed.length : 0;
-        let state = null;
-        if (pr.state === "MERGED") state = "Merged";
-        else if (pr.state !== "OPEN") state = "Closed";
-        else if (pr.draft) state = "Draft";
-        const checksLabel = this.fetching.has(pr.url) ? "Loading checks…" : "Checks";
+    /** Whether a filter is typed: every band then shows open, with every matching line. */
+    filtering() {
+        return Boolean(this.filter.trim());
+    }
 
-        const title = h_flex()
-            .id(`pr-${key}`)
+    /** A pull request as one line of its band: fold chevron, state mark, number (it opens GitHub), title, then its age,
+     * or merged, closed or draft. A press shows its facts, checks and links underneath. */
+    prLine(t, item) {
+        const pr = item.pr,
+            state = prState(pr),
+            open = this.expanded.has(pr.url),
+            look = STATE[state];
+        const done = state === "merged" || state === "closed";
+        const tail = done ? look.tip.toLowerCase() : pr.draft ? "draft" : pr.updated ? since(pr.updated) : "";
+        const line = h_flex()
+            .id(`pr-${pr.url}`)
+            .h(28)
             .flex_none()
-            .h(24)
-            .px(8)
-            .gap(8)
+            .mx(4)
+            .pl(6)
+            .pr(6)
+            .gap(7)
             .items_center()
             .rounded(6)
-            .cursor_pointer()
-            .hover((s) => s.bg(t.hover))
-            .tooltip("Open in browser")
-            .on_click(() => openLink(pr.url))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(11.5)
-                    .text_color(pr.draft ? t.dim : t.accent)
-                    .child(`#${pr.n}`),
-            )
-            .child(div().flex_1().min_w(0).truncate().tooltip(pr.title).child(pr.title))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(10.5)
-                    .text_color(t.dim)
-                    .child(pr.updated ? since(pr.updated) : ""),
-            );
-
-        const summary = h_flex()
-            .id(`sum-${key}`)
-            .flex_none()
-            .h(20)
-            .px(8)
-            .gap(8)
-            .items_center()
-            .rounded(6)
-            .text_size(10.5)
-            .text_color(t.muted)
             .cursor_pointer()
             .hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => this.toggleChecks(pr, cx))
             .child(
-                div()
+                svg(icon(open ? "chevron-down" : "chevron-right"))
+                    .size(11)
                     .flex_none()
-                    .text_color(t.dim)
-                    .child(svg(icon(expanded ? "chevron-down" : "chevron-right")).size(11)),
+                    .text_color(t.dim),
             )
-            .when(showBranch && Boolean(pr.branch), (el) =>
-                el.child(div().min_w(0).max_w(150).truncate().text_color(t.dim).child(pr.branch)),
+            .child(
+                div()
+                    .id(`state-${pr.url}`)
+                    .w(12)
+                    .flex_none()
+                    .text_size(TEXT.detail)
+                    .text_color(t[look.color])
+                    .tooltip(this.stateTip(pr, state))
+                    .child(look.mark),
             )
-            .when(state !== null, (el) =>
-                el.child(
-                    div()
-                        .flex_none()
-                        .text_color(state === "Draft" ? t.dim : t.muted)
-                        .child(state),
-                ),
+            .child(
+                div()
+                    .id(`num-${pr.url}`)
+                    .flex_none()
+                    .text_size(TEXT.detail)
+                    .text_color(pr.draft || done ? t.dim : t.accent)
+                    .cursor_pointer()
+                    .hover((s) => s.text_color(t.foreground))
+                    .tooltip("Open on GitHub")
+                    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                    .on_click((_e, cx) => {
+                        cx.stop_propagation();
+                        openLink(pr.url);
+                    })
+                    .child(`#${pr.n}`),
             )
-            .when(Boolean(pr.author), (el) => el.child(div().flex_none().text_color(t.dim).child(`@${pr.author}`)))
-            .when(pr.mergeable === "CONFLICTING", (el) =>
-                el.child(div().flex_none().text_color(t.blocked).child("conflicts")),
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(0)
+                    .truncate()
+                    .text_size(TEXT.name)
+                    .text_color(done ? t.muted : t.foreground)
+                    .tooltip(pr.title)
+                    .child(pr.title),
             )
-            .children(
-                counts.map((bucket) =>
-                    div()
-                        .flex_none()
-                        .text_color(tint[bucket])
-                        .when(bucket === "pass", (el) =>
-                            el.tooltip(
-                                (checks ?? [])
-                                    .filter((c) => c.bucket === "pass")
-                                    .map((c) => c.name)
-                                    .join("\n"),
-                            ),
-                        )
-                        .child(`${MARK[bucket]}${countOf(pr, bucket)}`),
-                ),
-            )
-            .when(Boolean(checks && checks.length > 0), (el) => {
-                const text = checkSummary(checks);
-                return el.child(div().flex_none().text_color(t.muted).child(text));
-            })
-            .when(Boolean(checks?.find((c) => c.bucket === "fail")), (el) => {
-                const first = checks.find((c) => c.bucket === "fail");
-                return el.child(
-                    div()
-                        .min_w(0)
-                        .truncate()
-                        .text_color(t.blocked)
-                        .when(Boolean(first.url), (st) => st.cursor_pointer().on_click(() => openLink(first.url)))
-                        .tooltip("Failing check")
-                        .child(first.name),
-                );
-            })
-            .when(checks && checks.length === 0, (el) =>
-                el.child(div().flex_none().text_color(t.dim).child("No checks")),
-            )
-            .when(!checks, (el) => el.child(div().flex_none().text_color(t.dim).child(checksLabel)))
-            .when(Boolean(REVIEW[pr.review]), (el) =>
-                el.child(div().min_w(0).truncate().text_color(t.dim).child(REVIEW[pr.review])),
-            );
+            .when(Boolean(tail), (el) => el.child(div().flex_none().text_size(TEXT.small).text_color(t.dim).child(tail)));
+        return open ? [line, ...this.prDetails(t, item)] : [line];
+    }
 
-        const rows = listed.map((check, i) =>
+    /** What a state mark's tooltip says: the state, then the facts behind it. */
+    stateTip(pr, state) {
+        const facts = [
+            countOf(pr, "fail") ? `${checkCount(countOf(pr, "fail"))} failed` : null,
+            countOf(pr, "pending") ? `${checkCount(countOf(pr, "pending"))} running` : null,
+            pr.review === "CHANGES_REQUESTED" ? "changes requested" : null,
+            pr.mergeable === "CONFLICTING" ? "conflicts" : null,
+        ].filter(Boolean);
+        return [STATE[state].tip, ...facts].join(" · ");
+    }
+
+    /** An open pull request's lines: its facts (where, branch, author, review, conflicts, size), its checks (those that
+     * need attention, or all once asked), and Open and Copy. */
+    prDetails(t, item) {
+        const pr = item.pr,
+            checks = pr.checks,
+            every = this.allChecks.has(pr.url);
+        const facts = [
+            item.where,
+            pr.branch,
+            pr.author ? `@${pr.author}` : null,
+            REVIEW[pr.review],
+            pr.mergeable === "CONFLICTING" ? "conflicts" : null,
+            pr.additions || pr.deletions ? `+${pr.additions} −${pr.deletions}` : null,
+        ]
+            .filter(Boolean)
+            .join(" · ");
+        const attention = checks?.filter((c) => c.bucket === "fail" || c.bucket === "pending") ?? [];
+        const listed = !checks ? [] : every ? checks : attention.slice(0, 5);
+        const hidden = checks ? checks.length - listed.length : 0;
+        const rows = [];
+        if (facts) rows.push(bandLine(t, facts).truncate());
+        if (pr.incomplete) rows.push(bandLine(t, "Partial checks · see GitHub for all results", t.ansi3));
+        if (!checks) rows.push(bandLine(t, this.fetching.has(pr.url) ? "Loading checks…" : "Checks not read yet"));
+        else if (!checks.length) rows.push(bandLine(t, "No checks"));
+        else {
+            rows.push(bandLine(t, checkSummary(checks)));
+            rows.push(...listed.map((check, i) => this.checkLine(t, pr, check, i)));
+        }
+        rows.push(
             h_flex()
-                .id(`ck-${key}-${i}`)
                 .flex_none()
-                .h(22)
-                .pl(26)
+                .pl(22)
                 .pr(8)
-                .gap(6)
+                .pt(2)
+                .pb(6)
+                .gap(2)
                 .items_center()
-                .rounded(6)
-                .text_size(11.5)
-                .when(Boolean(check.url), (el) =>
-                    el
-                        .cursor_pointer()
-                        .hover((s) => s.bg(t.hover))
-                        .tooltip("Open check")
-                        .on_click(() => openLink(check.url)),
-                )
-                .child(div().w(10).flex_none().text_color(tint[check.bucket]).child(MARK[check.bucket]))
+                .child(linkButton(t, `open-${pr.url}`, OWN("external"), "Open on GitHub", pr.url, () => openLink(pr.url)))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(0)
-                        .truncate()
-                        .text_color(check.bucket === "skip" ? t.dim : check.bucket === "fail" ? t.foreground : t.muted)
-                        .child(check.name),
+                    linkButton(t, `copy-${pr.url}`, icon("files"), "Copy link", "Copy its address", (cx) =>
+                        cx.write_to_clipboard(pr.url),
+                    ),
+                )
+                .when(hidden > 0 || (every && checks.length > attention.slice(0, 5).length), (el) =>
+                    el.child(
+                        linkButton(
+                            t,
+                            `checks-${pr.url}`,
+                            icon(every ? "minus" : "chevron-down"),
+                            every ? "Fewer checks" : `All ${checkCount(checks.length)}`,
+                            every ? "Only the checks that need attention" : `${checkCount(hidden)} not shown`,
+                            (cx) => {
+                                if (!this.allChecks.delete(pr.url)) this.allChecks.add(pr.url);
+                                cx.notify();
+                            },
+                        ),
+                    ),
                 ),
         );
-        return v_flex()
+        return rows;
+    }
+
+    /** One check under its pull request: its mark and name; a press opens it. */
+    checkLine(t, pr, check, i) {
+        return h_flex()
+            .id(`ck-${pr.url}-${i}`)
+            .h(22)
             .flex_none()
-            .gap(1)
-            .child(title)
-            .child(summary)
-            .children(rows)
-            .when(unlisted > 0, (el) =>
-                el.child(
-                    div()
-                        .pl(26)
-                        .h(18)
-                        .text_size(10.5)
-                        .text_color(t.dim)
-                        .cursor_pointer()
-                        .hover((st) => st.text_color(t.foreground))
-                        .on_click((_e, cx) => this.toggleChecks(pr, cx))
-                        .child(`${checkCount(unlisted)} not shown`),
-                ),
+            .mx(4)
+            .pl(24)
+            .pr(8)
+            .gap(6)
+            .items_center()
+            .rounded(6)
+            .text_size(TEXT.small)
+            .when(Boolean(check.url), (el) =>
+                el
+                    .cursor_pointer()
+                    .hover((s) => s.bg(t.hover))
+                    .tooltip("Open check")
+                    .on_click(() => openLink(check.url)),
+            )
+            .child(div().w(12).flex_none().text_color(t[BUCKET_COLOR[check.bucket]]).child(MARK[check.bucket]))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(0)
+                    .truncate()
+                    .text_color(check.bucket === "fail" ? t.foreground : t.muted)
+                    .child(check.name),
             );
     }
 
-    /** Opens or closes a pull request's check list; on "Mine", checks beyond the first ones load when asked for. */
+    /** A branch with no pull request to show, in its band: still being looked up, none yet, or a read that failed. */
+    branchLine(t, item) {
+        const said =
+            item.kind === "loading" ? "looking up…" : item.kind === "error" ? item.text : "no pull request";
+        return h_flex()
+            .id(`branch-${item.key}`)
+            .h(26)
+            .flex_none()
+            .mx(4)
+            .pl(24)
+            .pr(6)
+            .gap(6)
+            .items_center()
+            .text_size(TEXT.small)
+            .child(
+                div()
+                    .w(12)
+                    .flex_none()
+                    .text_color(item.kind === "error" ? t.ansi1 : t.dim)
+                    .child(item.kind === "error" ? "!" : "○"),
+            )
+            .child(svg(icon("git-branch")).size(11).flex_none().text_color(t.dim))
+            .child(div().min_w(0).flex_auto().truncate().text_color(t.muted).tooltip(item.where ?? item.branch).child(item.branch ?? "?"))
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(150)
+                    .truncate()
+                    .text_color(item.kind === "error" ? t.ansi1 : t.dim)
+                    .tooltip(said)
+                    .child(said),
+            );
+    }
+
+    /** Whether a band shows its lines: the person's choice, else open while something in it failed, runs, or is still
+     * being looked up. A band whose checks are only not read yet stays folded: its head says so. */
+    isCardOpen(card) {
+        if (this.filtering()) return true;
+        const live = (item) =>
+            item.kind === "pr" ? ["fail", "pending"].includes(prState(item.pr)) : item.kind === "error" || item.kind === "loading";
+        return this.cardOpen.get(card.key) ?? card.items.some(live);
+    }
+
+    /** A band's line: fold chevron, the repository's name and owner (or why it is not read), how many of its pull
+     * requests are in each state, and their count. */
+    cardHead(t, card, open) {
+        // Open pull requests by state; those whose checks are not read yet apart, or "reading…" while they are read.
+        const tally = { fail: 0, pending: 0, pass: 0, unknown: 0 };
+        for (const pr of card.prs) {
+            const state = prState(pr);
+            if (state in tally) tally[state]++;
+        }
+        const reading = card.prs.some((pr) => this.fetching.has(pr.url));
+        const hint = card.parked ?? card.owner;
+        return h_flex()
+            .id(`card-head-${card.key}`)
+            .h(32)
+            .flex_none()
+            .pl(8)
+            .pr(8)
+            .gap(6)
+            .items_center()
+            .cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => {
+                this.cardOpen.set(card.key, !open);
+                this.activePr = card.key;
+                cx.notify();
+            })
+            .child(
+                svg(icon(open ? "chevron-down" : "chevron-right"))
+                    .size(12)
+                    .flex_none()
+                    .text_color(t.dim),
+            )
+            .child(
+                div()
+                    .id(`card-name-${card.key}`)
+                    .min_w(Math.min(72, card.name.length * 7))
+                    .truncate()
+                    .text_size(TEXT.title)
+                    .font_semibold()
+                    .tooltip(card.slug ?? card.name)
+                    .child(card.name),
+            )
+            .when(Boolean(hint), (el) =>
+                el.child(div().min_w(0).max_w(110).truncate().text_size(TEXT.small).text_color(t.dim).child(hint)),
+            )
+            .child(div().flex_1())
+            .children(
+                ["fail", "pending", "pass", "unknown"]
+                    .filter((state) => tally[state] && !(reading && state === "unknown"))
+                    .map((state) =>
+                        div()
+                            .id(`tally-${card.key}-${state}`)
+                            .flex_none()
+                            .text_size(TEXT.small)
+                            .text_color(t[STATE[state].color])
+                            .tooltip(`${tally[state]} · ${STATE[state].tip}`)
+                            .child(`${STATE[state].mark}${tally[state]}`),
+                    ),
+            )
+            .when(reading, (el) => el.child(div().flex_none().text_size(TEXT.small).text_color(t.dim).child("reading…")))
+            .when(card.prs.length > 0, (el) => el.child(countBadge(t, card.prs.length)));
+    }
+
+    /** An open band's lines, most urgent first: CARD_ROWS of them until the person asks for all. */
+    cardRows(t, card) {
+        const every = this.cardAll.has(card.key) || this.filtering(),
+            shown = every ? card.items : card.items.slice(0, CARD_ROWS);
+        const rows = shown.flatMap((item) => (item.kind === "pr" ? this.prLine(t, item) : [this.branchLine(t, item)]));
+        if (card.items.length > CARD_ROWS && !this.filtering())
+            rows.push(
+                h_flex()
+                    .flex_none()
+                    .pl(22)
+                    .pt(2)
+                    .child(
+                        linkButton(
+                            t,
+                            `card-all-${card.key}`,
+                            icon(every ? "minus" : "chevron-down"),
+                            every ? "Show fewer" : `Show all ${card.items.length}`,
+                            every ? `Back to ${CARD_ROWS}` : `${card.items.length - CARD_ROWS} more`,
+                            (cx) => {
+                                if (!this.cardAll.delete(card.key)) this.cardAll.add(card.key);
+                                cx.notify();
+                            },
+                        ),
+                    ),
+            );
+        if (!rows.length)
+            rows.push(bandLine(t, card.parked ? `Not read: ${card.parked}` : "No feature branch with a pull request here"));
+        return rows;
+    }
+
+    card(t, card) {
+        const open = this.isCardOpen(card);
+        this.cardKeys.push(card.key);
+        this.shownOpen.set(card.key, open);
+        return band(t, `card-${card.key}`, { active: this.activePr === card.key })
+            .child(this.cardHead(t, card, open))
+            .when(open, (el) => el.child(v_flex().flex_none().pb(4).children(this.cardRows(t, card))));
+    }
+
+    /** A folder of many repositories: a band per repository, the urgent first, then the quiet ones folded into one line. */
+    cardList(t) {
+        const data = this.data[this.tab];
+        if (!data) return [emptyLine(this.error ? "" : this.tab === "mine" ? "Searching…" : "Looking for repos…", t)];
+        const { cards, quiet } = prCards(data, this.tab, this.filter);
+        const items = cards.map((card) => this.card(t, card));
+        if (data.limited) items.unshift(bandLine(t, "Showing matches from the first 1,000 results", t.ansi3));
+        if (quiet.length) {
+            items.push(
+                foldLine(t, "quiet-repos", `${plural(quiet.length, "repo")} with no open pull request`, this.quietOpen, (cx) => {
+                    this.quietOpen = !this.quietOpen;
+                    cx.notify();
+                }),
+            );
+            if (this.quietOpen) items.push(this.quietList(t, quiet));
+        }
+        if (!items.length)
+            items.push(
+                emptyLine(
+                    this.filtering()
+                        ? "No pull request, repo or branch matches."
+                        : this.tab === "mine"
+                          ? data.inFolder?.length
+                              ? "None of your open pull requests is in this folder's repos."
+                              : "No open pull requests of yours."
+                          : "No git repositories here.",
+                    t,
+                ),
+            );
+        return items;
+    }
+
+    /** The repositories with no open pull request, as one band of lines: name, owner, and why there is nothing (its
+     * branch, a merged pull request, no remote). A merged one's line opens it on GitHub. */
+    quietList(t, quiet) {
+        return band(t, "quiet-list").child(
+            v_flex()
+                .flex_none()
+                .py(2)
+                .children(
+                    quiet.map((card) => {
+                        const merged = card.prs.find((pr) => pr.state === "MERGED");
+                        const why = card.parked ?? (merged ? `#${merged.n} merged` : card.branches.join(", ") || "no pull request");
+                        return h_flex()
+                            .id(`quiet-${card.key}`)
+                            .h(28)
+                            .flex_none()
+                            .mx(4)
+                            .px(8)
+                            .gap(6)
+                            .items_center()
+                            .rounded(6)
+                            .when(Boolean(merged), (el) =>
+                                el
+                                    .cursor_pointer()
+                                    .hover((s) => s.bg(t.hover))
+                                    .tooltip("Open on GitHub")
+                                    .on_click(() => openLink(merged.url)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .max_w(150)
+                                    .truncate()
+                                    .text_size(TEXT.name)
+                                    .font_semibold()
+                                    .tooltip(card.slug ?? card.name)
+                                    .child(card.name),
+                            )
+                            .when(Boolean(card.owner), (el) =>
+                                el.child(div().flex_none().max_w(90).truncate().text_size(TEXT.small).text_color(t.dim).child(card.owner)),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                h_flex()
+                                    .flex_none()
+                                    .max_w(130)
+                                    .gap(4)
+                                    .items_center()
+                                    .when(!card.parked && !merged && card.branches.length > 0, (el) =>
+                                        el.child(svg(icon("git-branch")).size(11).flex_none().text_color(t.dim)),
+                                    )
+                                    .child(div().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).tooltip(why).child(why)),
+                            );
+                    }),
+                ),
+        );
+    }
+
+    /** Inside one repository: one band, with THIS BRANCH (its pull request, or its CI runs when it has none) and OPEN (or
+     * MINE) under it. */
+    oneRepoCard(t) {
+        const data = this.data[this.tab];
+        if (!data) return [emptyLine(this.error ? "" : "Reading…", t)];
+        if (data.none) return [emptyLine("No GitHub remote.", t)];
+        const section = (id, label, count) =>
+            sectionHeader(t, { id: `section-${id}`, label, count, hovered: false, onHover: () => {} });
+        const here = data.here && prMatches(data.here, this.filter) ? data.here : null;
+        const list = data.list.filter((pr) => prMatches(pr, this.filter));
+        const rows = [section("here", "THIS BRANCH", here ? 1 : 0)];
+        if (here) rows.push(...this.prLine(t, { pr: here, where: null }));
+        else if (data.branch) {
+            rows.push(bandLine(t, this.filtering() ? "No match on this branch." : `No pull request for ${data.branch}.`));
+            if (this.tab === "main" && !this.filtering()) {
+                if (data.runsError) rows.push(bandLine(t, `CI runs unavailable: ${data.runsError}`, t.ansi1));
+                else if (data.runs) {
+                    rows.push(section("runs", "CI RUNS", data.runs.length));
+                    if (!data.runs.length) rows.push(bandLine(t, "No CI runs on this branch."));
+                    rows.push(...data.runs.map((run, i) => this.runLine(t, run, i)));
+                }
+            }
+        }
+        const mine = this.tab === "mine";
+        rows.push(section("open-list", mine ? "MINE" : "OPEN", list.length));
+        if (data.limited) rows.push(bandLine(t, `Showing the first ${mine ? 100 : OPEN_PAGE} results`, t.ansi3));
+        if (!list.length)
+            rows.push(
+                bandLine(
+                    t,
+                    this.filtering()
+                        ? "No pull request matches."
+                        : mine
+                          ? "No other open pull requests of yours."
+                          : "No other open pull requests.",
+                ),
+            );
+        if (list.length)
+            rows.push(...this.cardRows(t, { key: "one", items: list.map((pr) => ({ kind: "pr", key: pr.url, pr, where: null })) }));
+        this.cardKeys.push("one");
+        return [
+            band(t, "card-one", { active: this.activePr === "one" })
+                .child(
+                    h_flex()
+                        .id("card-head-one")
+                        .h(32)
+                        .flex_none()
+                        .pl(10)
+                        .pr(8)
+                        .gap(6)
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(140)
+                                .truncate()
+                                .text_size(TEXT.title)
+                                .font_semibold()
+                                .tooltip(data.slug ?? data.name)
+                                .child(data.name ?? data.slug ?? "?"),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_auto()
+                                .min_w(0)
+                                .when(Boolean(data.branch), (el) =>
+                                    el.child(branchChip(t, "card-branch", data.branch, data.slug ?? data.branch, () => {}, true)),
+                                ),
+                        )
+                        .child(countBadge(t, (data.here ? 1 : 0) + data.list.length)),
+                )
+                .child(v_flex().flex_none().pb(4).children(rows)),
+        ];
+    }
+
+    /** A CI run of the branch's last commit: its mark, name, state and age; a press opens it. */
+    runLine(t, run, i) {
+        const ok = run.conclusion === "success";
+        return h_flex()
+            .id(`run-${i}`)
+            .h(24)
+            .flex_none()
+            .mx(4)
+            .pl(24)
+            .pr(8)
+            .gap(6)
+            .items_center()
+            .rounded(6)
+            .text_size(TEXT.small)
+            .when(Boolean(run.url), (el) =>
+                el
+                    .cursor_pointer()
+                    .hover((s) => s.bg(t.hover))
+                    .on_click(() => openLink(run.url)),
+            )
+            .child(
+                div()
+                    .w(12)
+                    .flex_none()
+                    .text_color(ok ? t.ansi2 : run.conclusion ? t.ansi1 : t.ansi3)
+                    .child(ok ? "✓" : run.conclusion ? "✕" : "●"),
+            )
+            .child(div().flex_1().min_w(0).truncate().child(run.name))
+            .child(div().flex_none().text_color(t.dim).child(run.status || run.conclusion || ""))
+            .child(div().flex_none().text_color(t.dim).child(run.at ? since(run.at) : ""));
+    }
+
+    /** Opens or closes a pull request's lines; on "Mine", its checks load when first asked for. */
     toggleChecks(pr, cx) {
         if (!this.expanded.delete(pr.url)) this.expanded.add(pr.url);
         cx.notify();
         if (pr.checks || this.fetching.has(pr.url)) return;
+        const fetching = this.fetching;
         cx.spawn(async (cx) => {
             const failure = await this.fetchChecks(pr, cx);
-            if (failure) {
+            if (failure && fetching === this.fetching) {
                 this.error = failure.message;
                 cx.notify();
             }
         });
     }
 
-    /** A heading row; with `onClick` it also folds a group. */
-    heading(t, label, id, { folded, onClick } = {}) {
-        return h_flex()
-            .id(id)
-            .flex_none()
-            .h(26)
-            .mt(6)
-            .px(6)
-            .gap(6)
-            .items_center()
-            .rounded(6)
-            .text_size(11)
-            .font_semibold()
-            .text_color(t.dim)
-            .when(Boolean(onClick), (el) =>
-                el
-                    .cursor_pointer()
-                    .hover((s) => s.bg(t.hover))
-                    .on_click((_e, cx) => onClick(cx)),
-            )
-            .when(folded !== undefined, (el) => el.child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(12)))
-            .child(label);
-    }
-
-    note(t, text, color) {
-        return div()
-            .flex_none()
-            .px(8)
-            .py(3)
-            .text_size(11.5)
-            .text_color(color ?? t.dim)
-            .child(text);
-    }
-
-    /** Workspace tab: the PRs by urgency, then folded No PR / parked groups. */
-    workspaceRows(t) {
-        const data = this.data.main;
-        if (!data) return [this.note(t, this.error ? "" : "Looking for repos…")];
-        const groups = this.workspaceGroups ?? prGroups(data.repos);
-        const items = [];
-        const openedGroups = [
-            groups.needs,
-            groups.waiting,
-            groups.ready,
-            this.showMerged ? groups.merged : [],
-            this.showNoPr ? groups.noPr : [],
-            this.showParked ? groups.parked : [],
-        ].filter((list) => list.length).length;
-        const section = (key, label, color, rows, shown, toggle) => {
-            if (!rows.length) return;
-            const open = groupOpen(shown, openedGroups);
-            const action =
-                rows.length && openedGroups > 0 && key !== "needs" && key !== "waiting" && key !== "ready"
-                    ? secondaryButton(
-                          t,
-                          `toggle-${key}`,
-                          open ? "Hide" : "Show",
-                          (cx) => {
-                              toggle(cx);
-                          },
-                          { h: 26 },
-                      )
-                    : null;
-            items.push(groupHeader(t, key, label, rows.length, color, action));
-            if (!open) return;
-            for (const repo of rows) items.push(this.prKitRow(t, repo));
-        };
-        section("needs", "Needs fixing", t.ansi1, groups.needs, true, () => {});
-        section("waiting", "Waiting", t.ansi3, groups.waiting, true, () => {});
-        section("ready", "Ready", t.ansi2, groups.ready, true, () => {});
-        section("merged", "Merged or closed", t.muted, groups.merged, this.showMerged, (cx) => {
-            this.showMerged = !this.showMerged;
-            cx.notify();
-        });
-        section("noPr", "No PR", t.muted, groups.noPr, this.showNoPr, (cx) => {
-            this.showNoPr = !this.showNoPr;
-            cx.notify();
-        });
-        section("parked", "No remote / not on GitHub", t.muted, groups.parked, this.showParked, (cx) => {
-            this.showParked = !this.showParked;
-            cx.notify();
-        });
-        if (!data.repos.length) items.push(this.note(t, "No git repositories here."));
-        return items;
-    }
-
-    /** One repository as a kit row; opening shows the failing checks and read-only links. */
-    prKitRow(t, repo) {
-        const pr = repo.pr;
-        const open = this.opened.has(repo.path);
-        const title = pr?.title ?? repo.name;
-        const detail = prRowDetail(repo);
-        const chips = pr
-            ? pr.state === "MERGED" || pr.state === "CLOSED"
-                ? [
-                      pill(pr.state === "MERGED" ? "merged" : "closed", t),
-                      pr.updated ? pill(since(pr.updated), t) : null,
-                  ].filter(Boolean)
-                : [
-                      pill(checksText(pr), t),
-                      pr.review ? pill(pr.review, t) : null,
-                      pr.additions || pr.deletions ? pill(`+${pr.additions} −${pr.deletions}`, t) : null,
-                  ].filter(Boolean)
-            : [];
-        const fails = (pr?.checks ?? []).filter((c) => c.bucket === "fail");
-        const details = v_flex()
-            .p(8)
-            .gap(6)
-            .children(fails.map((check) => div().text_size(12).text_color(t.ansi1).truncate().child(`× ${check.name}`)))
-            .when(Boolean(pr?.url), (el) =>
-                el.child(
-                    h_flex()
-                        .gap(6)
-                        .justify_end()
-                        .child(
-                            primaryButton(t, `open-${repo.path}`, "Open on GitHub", () => openLink(pr.url), { h: 26 }),
-                        )
-                        .child(
-                            secondaryButton(
-                                t,
-                                `copy-${repo.path}`,
-                                "Copy link",
-                                (cx) => cx.write_to_clipboard(pr.url),
-                                { h: 26 },
-                            ),
-                        ),
-                ),
-            );
-        return row(t, {
-            id: repo.path,
-            color:
-                repo.status === "error"
-                    ? t.ansi1
-                    : repo.status === "merged"
-                      ? t.muted
-                      : pr
-                        ? countOf(pr, "fail")
-                            ? t.ansi1
-                            : countOf(pr, "pending")
-                              ? t.ansi3
-                              : t.ansi2
-                        : t.muted,
-            title,
-            detail,
-            chips,
-            open,
-            active: this.activePr === repo.path,
-            onToggle: (cx) => {
-                if (!pr) return;
-                if (open) this.opened.delete(repo.path);
-                else this.opened.add(repo.path);
-                cx.notify();
-            },
-            details: pr ? details : null,
-        });
-    }
-
-    /** Mine tab: your open pull requests, grouped by repository. */
-    mineRows(t) {
-        const data = this.data.mine;
-        if (!data) return [this.note(t, this.error ? "" : "Searching…")];
-        if (!data.prs.length) return [this.note(t, "No open pull requests of yours.")];
-        return this.byRepo(data.prs).flatMap((group) => {
-            const folded = this.folded.has(group.slug);
-            const head = this.heading(t, `${group.slug}  ${group.prs.length}`, `grp-${group.slug}`, {
-                folded,
-                onClick: (cx) => this.flip(this.folded, group.slug, cx),
-            });
-            return folded ? [head] : [head, ...group.prs.map((pr) => this.prBlock(t, pr, pr.url))];
-        });
-    }
-
-    /** Inside one repository: this branch's pull request, then the others. */
-    oneRepoRows(t) {
-        const data = this.data[this.tab];
-        if (!data) return [this.note(t, this.error ? "" : "Reading…")];
-        const rows = [];
-        if (data.none) return [this.note(t, "No GitHub remote.")];
-        if (data.here)
-            rows.push(
-                this.heading(t, "This branch", "here"),
-                this.prBlock(t, data.here, "here", { showBranch: false }),
-            );
-        else if (data.branch && this.tab === "main") {
-            rows.push(this.heading(t, "This branch", "here"), this.note(t, `No PR for ${data.branch}.`));
-            rows.push(this.heading(t, "Latest CI runs", "runs"));
-            if (data.runsError) rows.push(this.note(t, `CI runs unavailable: ${data.runsError}`));
-            else if (data.runs) {
-                const runs = data.runs;
-                if (runs.length === 0) rows.push(this.note(t, "No CI runs on this branch."));
-                for (const [i, run] of runs.entries())
-                    rows.push(
-                        h_flex()
-                            .id(`run-${i}`)
-                            .h(22)
-                            .px(8)
-                            .gap(8)
-                            .items_center()
-                            .text_size(11.5)
-                            .when(Boolean(run.url), (el) =>
-                                el
-                                    .cursor_pointer()
-                                    .hover((st) => st.bg(t.hover))
-                                    .on_click(() => openLink(run.url)),
-                            )
-                            .child(
-                                div()
-                                    .w(10)
-                                    .text_color(
-                                        run.conclusion === "success" ? t.done : run.conclusion ? t.blocked : t.dim,
-                                    )
-                                    .child(run.conclusion === "success" ? "✓" : run.conclusion ? "✕" : "•"),
-                            )
-                            .child(div().flex_1().min_w(0).truncate().child(run.name))
-                            .child(
-                                div()
-                                    .text_color(t.dim)
-                                    .child(run.status || run.conclusion || ""),
-                            )
-                            .child(
-                                div()
-                                    .text_color(t.dim)
-                                    .child(run.at ? since(run.at) : ""),
-                            ),
-                    );
-            }
-        }
-        rows.push(this.heading(t, this.tab === "mine" ? "Mine" : "Open", "open-list"));
-        if (!data.list.length)
-            rows.push(
-                this.note(
-                    t,
-                    this.tab === "mine" ? "No other open pull requests of yours." : "No other open pull requests.",
-                ),
-            );
-        rows.push(...data.list.map((pr) => this.prBlock(t, pr, pr.url)));
-        return rows;
-    }
-
-    /** The grey line in the header. */
-    summaryText() {
-        if (this.single) return this.data[this.tab]?.name ?? "";
-        if (this.tab === "mine") return this.data.mine ? `${this.data.mine.prs.length} open` : "";
-        const data = this.data.main;
-        if (!data) return "";
-        const withPr = data.repos.filter((r) => r.pr).length;
-        const onBranch = data.repos.filter((r) => !r.onDefault).length;
-        return `${data.repos.length} repos · ${onBranch} non-default branches · ${withPr} PRs`;
-    }
-
     pickTab(id, cx) {
         if (this.tab === id) return;
         this.tab = id;
+        this.error = null;
         cx.notify();
-        if (onScreen() && this.data[id] === undefined) this.load(cx, true);
+        const expired = Date.now() - (this.loadedAt[id] ?? 0) >= this.refreshScheduler.seconds * 1000;
+        if (onScreen() && (this.data[id] === undefined || expired)) this.load(cx, true);
     }
 
     render(cx) {
         const where = whereToLook();
-        if (contextKeyOf(where) !== this.contextKey) {
-            this.enter(where);
-            this.refreshScheduler.trigger();
+        if (contextKeyOf(where) !== this.contextKey) this.enter(where);
+        if (this.contextChanged && onScreen()) {
+            this.seen = true;
             this.contextChanged = false;
-            cx.timer.after(0, (cx) => this.load(cx));
+            const context = this.contextKey;
+            cx.timer.after(0, (cx) => {
+                if (context === this.contextKey && !this.loading) this.load(cx);
+            });
         }
         const t = theme();
-        let rows;
+        this.cardKeys = [];
+        this.shownOpen = new Map(); // band key -> open as drawn, for the keyboard
+        let items;
         const state = viewForContext(this.contextKey, this.loadedContext, this.data[this.tab]?.repos ?? [], {
             error: this.error,
             noFolder: !this.where.root,
         });
-        if (state.pending) rows = [skeleton(t)];
-        else if (!this.where.root) rows = [this.note(t, "No folder.")];
-        else if (state.error && state.rows.length === 0) rows = [];
-        else if (this.single) rows = this.oneRepoRows(t);
-        else rows = this.tab === "mine" ? this.mineRows(t) : this.workspaceRows(t);
+        if (state.pending) items = [skeleton(t)];
+        else if (!this.where.root) items = [emptyLine("No folder: open a terminal, or pick a space with one.", t)];
+        else if (state.error && state.rows.length === 0) items = [];
+        else if (this.single) items = this.oneRepoCard(t);
+        else items = this.cardList(t);
 
         const space = spaces().find((s) => s.active);
         const follow = readFollow(space?.id);
-        const header = panelHeader(t, {
-            title: "PR & CI",
-            titleTooltip: this.where.root || "PR & CI",
-            readAt: this.loadedAt[this.tab] ?? 0,
-            busy: this.refreshState.busy,
-            onRefresh: (cx) => this.load(cx, true),
-            refreshIcon: "mods/wheelhouse-prs/refresh.svg",
-        });
+        const prs = this.shownPrs().filter((pr) => pr.state === "OPEN" || !pr.state);
+        const failing = prs.filter((pr) => prState(pr) === "fail").length;
+        const chip = this.data[this.tab] ? `${plural(prs.length, "PR")}${failing ? ` · ${failing} failing` : ""}` : null;
+        const root = this.where.root;
+        // A tab not read yet shows no count rather than 0.
+        const counts = this.single
+            ? [this.data.main && prCount(this.data.main), this.data.mine && prCount(this.data.mine)]
+            : [this.data.main?.repos?.filter((r) => r.pr).length, this.data.mine ? minePrs(this.data.mine).length : undefined];
         return v_flex()
             .id("wheelhouse-prs")
             .size_full()
@@ -1087,95 +1295,118 @@ export default class RepoPullRequests extends View {
             .border_color(t.border)
             .text_color(t.foreground)
             .text_size(13)
-            .child(header)
             .child(
-                contextCard(t, {
-                    name: this.where.root
-                        ? (this.where.root.split(/[\\/]/).filter(Boolean).pop() ?? "PR & CI")
-                        : "PR & CI",
-                    follow,
-                    onFollow: (cx) => {
-                        writeFollow(space?.id, !follow);
-                        this.load(cx, true);
-                    },
-                    machine: this.where.on ?? null,
+                panelHeader(t, {
+                    lead: h_flex()
+                        .w_full()
+                        .min_w(0)
+                        .gap(8)
+                        .items_center()
+                        .child(
+                            div()
+                                .id("panel-title")
+                                .flex_none()
+                                .font_semibold()
+                                .text_size(TEXT.title)
+                                .tooltip(root || "PR & CI")
+                                .child("PR & CI"),
+                        )
+                        .when(Boolean(chip), (el) => el.child(countChip(t, chip))),
+                    readAt: this.loadedAt[this.tab] ?? 0,
+                    busy: this.refreshState.busy,
+                    onRefresh: (cx) => this.load(cx, true),
+                    refreshIcon: OWN("refresh"),
                 }),
             )
-            .child(
-                segmented(
-                    t,
-                    "prs-tabs",
-                    [
-                        // Inside one repository the tabs hold { here, list }: "Repo" is its open PRs, "Mine" yours.
-                        this.single
-                            ? ["main", `Repo ${prCount(this.data.main)}`]
-                            : ["main", `Workspace ${this.data.main?.repos?.filter((r) => r.pr).length ?? 0}`],
-                        ["mine", `Mine ${this.single ? prCount(this.data.mine) : (this.data.mine?.prs?.length ?? 0)}`],
-                    ],
-                    this.tab,
-                    (key, cx) => this.pickTab(key, cx),
-                ),
-            )
             .when(Boolean(this.error), (el) => el.child(panelError(t, this.error)))
-            .when(Boolean(this.summaryText()), (el) =>
-                el.child(
-                    div()
-                        .flex_none()
-                        .px(12)
-                        .py(2)
-                        .truncate()
-                        .text_size(10.5)
-                        .text_color(t.muted)
-                        .child(this.summaryText()),
-                ),
+            .child(
+                h_flex()
+                    .flex_none()
+                    .px(8)
+                    .pt(8)
+                    .pb(8)
+                    .gap(6)
+                    .items_center()
+                    .child(
+                        h_flex()
+                            .id("prs-filter")
+                            .flex_1()
+                            .min_w(0)
+                            .h(30)
+                            .px(9)
+                            .gap(7)
+                            .items_center()
+                            .rounded(8)
+                            .bg(t.surface)
+                            .border_1()
+                            .border_color(this.typing ? t.accent : t.border)
+                            .cursor_text()
+                            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+                            .child(svg(icon("search")).size(12).flex_none().text_color(t.dim))
+                            .child(Input.new(this.input).h_full().flex_1().min_w(0).text_size(12).text_color(t.foreground)),
+                    )
+                    .child(
+                        followToggle(t, {
+                            follow,
+                            folder: root ? lastSegment(root) || "/" : "No folder",
+                            path: root,
+                            machine: this.where.on ?? null,
+                            onToggle: (cx) => {
+                                writeFollow(space?.id, !follow);
+                                this.enter(whereToLook());
+                                this.contextChanged = false;
+                                this.load(cx, true);
+                            },
+                        }),
+                    ),
             )
-            .when(Boolean(this.refreshProblem), (el) =>
-                el.child(
-                    div()
-                        .flex_none()
-                        .px(12)
-                        .py(2)
-                        .truncate()
-                        .text_size(10.5)
-                        .text_color(t.muted)
-                        .child(this.refreshProblem),
-                ),
+            .child(
+                h_flex()
+                    .flex_none()
+                    .px(8)
+                    .pb(8)
+                    .child(
+                        segmented(
+                            t,
+                            "prs-tabs",
+                            [
+                                // Inside one repository the tabs hold { here, list }: "Repo" is its open PRs, "Mine" yours.
+                                { key: "main", label: this.single ? "Repo" : "Workspace", count: counts[0] ?? null },
+                                { key: "mine", label: "Mine", count: counts[1] ?? null },
+                            ],
+                            this.tab,
+                            (key, cx) => this.pickTab(key, cx),
+                        ),
+                    ),
             )
+            .when(Boolean(this.refreshProblem), (el) => el.child(bandLine(t, this.refreshProblem).pl(12)))
             .child(
                 v_flex()
                     .id("prs-list")
                     .flex_1()
                     .min_h(0)
-                    .p(6)
+                    .px(8)
+                    .pb(8)
+                    .gap(6)
                     .overflow_y_scrollbar()
                     .track_focus(this.keys)
                     .on_key_down((e, cx) => {
-                        const ids = (this.data.main?.repos ?? []).map((r) => r.path);
                         if (e.key === "up" || e.key === "down") {
-                            this.activePr = moveActive(ids, this.activePr, e.key === "up" ? -1 : 1);
+                            this.activePr = moveActive(this.cardKeys, this.activePr, e.key === "up" ? -1 : 1);
                             cx.stop_propagation();
                             cx.notify();
                         } else if ((e.key === "enter" || e.key === "space") && this.activePr) {
-                            if (this.opened.has(this.activePr)) this.opened.delete(this.activePr);
-                            else this.opened.add(this.activePr);
+                            this.cardOpen.set(this.activePr, !this.shownOpen.get(this.activePr));
                             cx.stop_propagation();
                             cx.notify();
                         } else if (e.key === "escape") {
-                            this.opened.clear();
+                            for (const key of this.cardKeys) this.cardOpen.set(key, false);
                             this.activePr = null;
                             cx.stop_propagation();
                             cx.notify();
                         }
                     })
-                    .children(rows),
-            )
-            .child(
-                footer(t, {
-                    summary: `${checkCount(this.shownPrs().length).replace("check", "PR")} · ${
-                        this.shownPrs().filter((pr) => countOf(pr, "fail")).length
-                    } failing`,
-                    action: null,
-                }),
+                    .children(items),
             );
     }
 }
