@@ -23,20 +23,11 @@
           "content": {
             "mod": "better-sidebar",
             "props": {
-              "view": "lists"
+              "view": "lists",
+              "showCheckout": false
             }
           },
           "min": 90
-        },
-        {
-          "id": "jig-keep-awake",
-          "type": "block",
-          "content": {
-            "mod": "jig-keep-awake"
-          },
-          "size": {
-            "px": 0
-          }
         },
         {
           "id": "sidebar-footer",
@@ -67,9 +58,6 @@
         {
           "id": "tabs-row",
           "type": "row",
-          "size": {
-            "px": 42
-          },
           "children": [
             {
               "id": "tabs",
@@ -107,9 +95,21 @@
                       }
                     },
                     {
+                      "id": "prs",
+                      "label": "PRs",
+                      "icon": "mods/better-sidebar/icons/pull-request.svg",
+                      "group": "panels",
+                      "action": {
+                        "type": "panel",
+                        "container": "panel",
+                        "stack": "panel-body",
+                        "target": "prs"
+                      }
+                    },
+                    {
                       "id": "usage",
                       "label": "Usage",
-                      "icon": "mods/keep-awake-button/icons/gauge.svg",
+                      "icon": "mods/wheelhouse-controls/icons/gauge.svg",
                       "group": "panels",
                       "action": {
                         "type": "panel",
@@ -119,7 +119,8 @@
                       }
                     }
                   ],
-                  "windowButtons": false
+                  "windowButtons": false,
+                  "buttonLabels": false
                 }
               },
               "size": {
@@ -130,46 +131,52 @@
             {
               "id": "keep-awake",
               "type": "block",
-              "size": {
-                "px": 32
-              },
               "content": {
-                "mod": "keep-awake-button",
+                "mod": "wheelhouse-controls",
                 "props": {
                   "bg": "chrome",
-                  "borderBottom": true
+                  "borderBottom": true,
+                  "top": 8
                 }
+              },
+              "size": {
+                "px": 32
               }
             },
             {
               "id": "panel-toggle",
               "type": "block",
-              "size": {
-                "px": 36
-              },
               "content": {
                 "mod": "better-sidebar",
                 "props": {
-                  "view": "panel-toggle"
+                  "view": "panel-toggle",
+                  "top": 8
                 }
+              },
+              "size": {
+                "px": 36
               }
             },
             {
               "id": "window-buttons",
               "type": "block",
-              "size": {
-                "px": 104
-              },
               "content": {
-                "mod": "keep-awake-button",
+                "mod": "wheelhouse-controls",
                 "props": {
                   "view": "window-buttons",
                   "bg": "chrome",
-                  "borderBottom": true
+                  "borderBottom": true,
+                  "top": 8
                 }
+              },
+              "size": {
+                "px": 104
               }
             }
-          ]
+          ],
+          "size": {
+            "px": 42
+          }
         },
         {
           "id": "work-body",
@@ -223,14 +230,24 @@
                       "id": "changes",
                       "type": "block",
                       "content": {
-                        "mod": "better-changes"
+                        "mod": "wheelhouse-git"
+                      }
+                    },
+                    {
+                      "id": "prs",
+                      "type": "block",
+                      "content": {
+                        "mod": "wheelhouse-prs"
                       }
                     },
                     {
                       "id": "sandglass",
                       "type": "block",
                       "content": {
-                        "mod": "sandglass"
+                        "mod": "sandglass",
+                        "props": {
+                          "frame": true
+                        }
                       }
                     }
                   ],
@@ -262,6 +279,7 @@
     }
   ],
   "background": "canvas",
+  "theme": "wheelhouse",
   "terminal_padding": [
     14,
     12
@@ -274,7 +292,5 @@
   "traffic_lights": [
     12,
     16
-  ],
-  "theme": "jig-lime",
-  "preview": "layouts/wheelhouse.png"
+  ]
 }

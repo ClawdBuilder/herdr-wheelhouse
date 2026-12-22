@@ -1,0 +1,64 @@
+--- a/views/tree.js
++++ b/views/tree.js
+@@ -57,6 +57,15 @@
+ 
+   clickFile(relative, event, cx) {
+     const file = this.fileOf(relative);
++    // Local patch: Ctrl+click a local Windows file to open it with its association.
++    // Common programs, scripts and shortcuts get an explicit menu choice first.
++    const mods = event?.modifiers;
++    if (mods?.control && !mods.shift && !mods.alt && !mods.platform && !file.on && window()?.platform === "windows") {
++      if (event.click_count !== 1) return;
++      if (/\.(exe|com|scr|bat|cmd|ps1|msi|msp|msc|hta|vbs?|vbe|js|jse|ws[fh]|lnk|url|reg|jar|py)$/i.test(relative))
++        return this.showRowMenu(this.targetOf(relative, false));
++      return this.openWithDefault(file.path);
++    }
+     if (event?.click_count === 2) this.keepFile(file, cx);
+     else this.openFile(file, cx);
+   },
+@@ -215,6 +224,10 @@
+         .child(
+           h_flex()
+             .id("files-title")
++            // Local patch: expose the shortcut once, without adding a control to every row.
++            .when(!this.on && window()?.platform === "windows", (el) =>
++              el.tooltip("Ctrl+click a file to open it in its default app"),
++            )
+             .flex_1()
+             .min_w(0)
+             .gap(6)
+--- a/views/viewer.js
++++ b/views/viewer.js
+@@ -781,7 +781,11 @@
+   viewerActions() {
+     const file = this.file;
+     const preview = this.viewerEntry()?.preview;
+-    const editors = file?.on ? [] : foundEditors();
++    // Local patch: Windows can open a local file even when no editor was detected.
++    const editors = file?.path && !file.on ? foundEditors() : [];
++    const choices = editors.map((e) => ({ id: editorId(e), label: e.name }));
++    if (file?.path && !file.on && window()?.platform === "windows")
++      choices.push({ id: "default", label: "Default app", divided: editors.length > 0 });
+     const markdown = Boolean(file && isMarkdown(file.path));
+     const previewing = this.showsPreview();
+     const showView = (view) => (cx) => {
+@@ -829,15 +833,16 @@
+           }),
+         ),
+       )
+-      .when(editors.length > 0, (el) =>
++      .when(choices.length > 0, (el) =>
+         el.child(
+           this.chooser({
+             id: "viewer-open-in",
+-            accessibilityLabel: "Open in an editor",
++            accessibilityLabel: "Open in another app",
+             width: 200,
+             trigger: MenuButton({ id: "viewer-open-in-trigger", label: "Open in" }),
+-            choices: editors.map((e) => ({ id: editorId(e), label: e.name })),
++            choices,
+             onChoose: (id) => {
++              if (id === "default") return this.openWithDefault(file.path);
+               this.openInEditor(editors.find((e) => editorId(e) === id), file.path);
+             },
+           }),

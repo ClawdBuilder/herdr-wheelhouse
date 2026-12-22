@@ -1,0 +1,3 @@
+# LF everywhere: the patches must stay byte-for-byte unified diffs, and Herdr reads the files as-is.
+* text=auto eol=lf
+*.png binary
