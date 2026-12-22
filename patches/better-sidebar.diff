@@ -1,6 +1,14 @@
 --- a/views/spaces.js
 +++ b/views/spaces.js
-@@ -37,6 +37,49 @@
+@@ -15,6 +15,7 @@
+   watchFolder,
+   window,
+   layout,
++  props,
+   checking,
+ } from "herdr";
+ import { PRStatusObserver, prPlaceKey, prAppearance } from "../git/pr-status.js";
+@@ -37,6 +38,49 @@
  };
  
  const USUAL_BRANCHES = new Set(["main", "master"]);
@@ -50,17 +58,21 @@
  const rowHeight = ({ tree }) => (tree ? 28 : 30);
  
  // Watches and terminal events handle most changes. Poll visible repositories
-@@ -74,6 +117,9 @@
+@@ -73,7 +117,12 @@
+   // ── Lifecycle and refresh scheduling ──────────────────────────────────────
  
    init(_props, cx) {
-     this.prObserver = new PRStatusObserver();
+-    this.prObserver = new PRStatusObserver();
++    // Local patch: layouts with dedicated Git panels can keep this list for navigation.
++    this.showCheckout = (props()?.showCheckout ?? _props?.showCheckout) !== false;
++    this.prObserver = this.showCheckout ? new PRStatusObserver() : null;
 +    // Local patch: the panel a checkout line opens (see openPRPanel), and one waiting for its space.
 +    this.prPanel = _props?.prPanel ?? null;
 +    this.panelWant = null;
      this.settings = DEFAULT_SETTINGS;
      this.applySettings(cx);
      // Repository caches are keyed by [machine, folder], so equal paths on
-@@ -118,6 +164,14 @@
+@@ -118,6 +167,14 @@
      } catch {
        /* Ignore invalid saved UI state. */
      }
@@ -75,7 +87,7 @@
      // Machines being reconnected, kept across restarts.
      try {
        this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
-@@ -147,35 +201,62 @@
+@@ -147,35 +204,62 @@
    }
  
    checkNew(cx) {
@@ -113,7 +125,7 @@
 -    if (due.size) this.refreshGit(due, cx);
 +    // Local patch: due() drops old folders. Wait for Git to resolve each new one
 +    // before asking for PRs, so nested folders use one observer entry per worktree.
-+    if (this.settings.pull_request_status) {
++    if (this.prObserver && this.settings.pull_request_status) {
 +      const places = [];
 +      for (const info of Object.values(this.git)) {
 +        if (!info?.root || info.branch === "(detached)") continue;
@@ -146,12 +158,12 @@
      const places = Object.create(null);
      for (const space of spaceList) places[space.id] = checkoutKey(space, paneList);
 +    // Local patch: each terminal's own folder is a place too (the line under its agent or tab).
-+    const panesAt = this.panePlaces(spaceList, paneList);
++    const panesAt = this.showCheckout ? this.panePlaces(spaceList, paneList) : [];
 +    for (const p of panesAt) places[`pane:${p.pane}`] = p.key;
      const used = new Set(Object.values(places).filter((key) => JSON.parse(key)[1]));
      // Places that are gone: their Git answers go too, so a folder visited
      // again is read fresh.
-@@ -187,7 +268,15 @@
+@@ -187,27 +271,22 @@
      }
      const due = new Set([...used].filter((key) => !(key in this.git)));
  
@@ -166,9 +178,10 @@
 +    }
 +    this.liveBranch = live;
      this.addRevisited(due, places, used);
-     this.addFinishedWork(due, spaceList, paneList, places, used);
+-    this.addFinishedWork(due, spaceList, paneList, places, used);
++    if (this.showCheckout) this.addFinishedWork(due, spaceList, paneList, places, used);
      this.addReconnected(due, used);
-@@ -195,19 +284,6 @@
+     this.addFallbacks(due, now, used);
      return due;
    }
  
@@ -188,7 +201,7 @@
    // Returning to a previously visited folder still requires a fresh read.
    addRevisited(due, places, used) {
      for (const [id, key] of Object.entries(places)) {
-@@ -227,7 +303,8 @@
+@@ -227,7 +306,8 @@
        if (!pane.terminal || !spaceByTab[pane.tab]) continue;
        busy[pane.pane] = pane.status === "working" || !(pane.program?.shell || pane.program?.agent);
        if (this.busy[pane.pane] && !busy[pane.pane]) {
@@ -198,8 +211,12 @@
          this.sameRepo(key, used).forEach((k) => due.add(k));
        }
      }
-@@ -250,7 +327,10 @@
+@@ -248,9 +328,14 @@
+     if (!window().active) return;
+     const every = duration(this.settings.git.retry_after, GIT_FALLBACK_MS);
      for (const key of used) {
++      // Local patch: grouping survives branch and commit changes. Retry transient failures only.
++      if (!this.showCheckout && !this.unsure.has(key)) continue;
        const watched = this.git[key] || this.unsure.has(key);
        const shown = !this.folded.has(JSON.parse(key)[0]);
 -      if (watched && shown && now - (this.checked[key] ?? 0) > every) due.add(key);
@@ -210,7 +227,7 @@
      }
    }
  
-@@ -261,37 +341,47 @@
+@@ -261,37 +346,47 @@
    }
  
    refreshMachines(cx) {
@@ -265,7 +282,19 @@
      });
    }
  
-@@ -534,7 +624,8 @@
+@@ -320,9 +415,9 @@
+     this.checked[key] = Date.now();
+     this.unsure.delete(key);
+     try {
+-      const info = await readCheckout(cwd, on);
++      const info = await readCheckout(cwd, on, this.showCheckout);
+       this.git[key] = info;
+-      if (info && !on) this.watch(JSON.parse(info.repo)[1], cx);
++      if (this.showCheckout && info && !on) this.watch(JSON.parse(info.repo)[1], cx);
+     } catch {
+       this.git[key] ??= null;
+       this.unsure.add(key);
+@@ -534,7 +629,8 @@
          : v_flex()
              .flex_none()
              .child(this.row(r, t))
@@ -275,7 +304,13 @@
        if (r.w.active) this.shownGroup = group;
        return [group];
      };
-@@ -854,7 +945,7 @@
+@@ -849,12 +945,13 @@
+   // The branch and PR must describe the same checkout: the space's first
+   // terminal, matching Herdr's space naming and worktree grouping semantics.
+   checkoutStatus(w) {
++    if (!this.showCheckout) return null;
+     const f = this.renderFrame;
+     if (f) {
        if (f.statusBySpace.has(w.id)) return f.statusBySpace.get(w.id);
        const folder = f.folderBySpace.get(w.id) ?? w.folder;
        const branch = f.branchBySpace.get(w.id);
@@ -284,7 +319,7 @@
        const out = status?.branch === branch ? status : null;
        f.statusBySpace.set(w.id, out);
        return out;
-@@ -862,10 +953,11 @@
+@@ -862,10 +959,11 @@
      const ps = panes();
      const folder = spaceFolder(w, ps);
      const tabs = new Set((w.tabs ?? []).map((tab) => tab.id));
@@ -299,7 +334,7 @@
      return status?.branch === branch ? status : null;
    }
  
-@@ -908,8 +1000,8 @@
+@@ -908,8 +1006,8 @@
        .child(status.ready ? `#${pr.number} ✓` : `#${pr.number}`);
    }
  
@@ -310,7 +345,7 @@
      if (!prs.length) return null;
      const badge = h_flex().gap(5).flex_none().items_center();
      // Keep the sidebar width bounded when a branch targets several base repos.
-@@ -958,13 +1050,171 @@
+@@ -958,13 +1056,171 @@
            .child(status.prs.length ? "PR may be stale" : "PR unavailable"),
        );
    }
@@ -484,7 +519,7 @@
      const row = v_flex()
        .relative()
        .id(`space-${w.id}`)
-@@ -975,10 +1225,26 @@
+@@ -975,10 +1231,26 @@
        .rounded(8)
        .when(lit, (el) => el.bg(t.selected))
        .when(!lit, (el) => el.hover((s) => s.bg(t.hover)))
@@ -511,14 +546,14 @@
        .child(this.rowTitle(w, g, tree, t))
        .when(hasPRLine, (el) => el.child(this.prLine(w, t, Boolean(tree))));
      if (this.pressed !== null && this.over === w.id && this.pressed !== w.id)
-@@ -1046,8 +1312,70 @@
+@@ -1046,8 +1318,70 @@
        .child(
          div().flex_initial().min_w(48).truncate().tooltip(w.name).text_color(t.foreground).child(w.name),
        )
 -      .child(this.branchName(g, w.name, t))
 -      .child(this.gitTail(g, w.active, t, w));
 +      // Local patch: under the lists view, the branch and PR sit under each agent and tab instead.
-+      .when(!this.under, (el) => el.child(this.branchName(g, w.name, t)).child(this.gitTail(g, w.active, t, w)))
++      .when(this.showCheckout && !this.under, (el) => el.child(this.branchName(g, w.name, t)).child(this.gitTail(g, w.active, t, w)))
 +      .when(this.hoverSpace === w.id || w.active, (el) =>
 +        el
 +          .child(div().flex_1())
@@ -584,7 +619,7 @@
    }
  
    avatar(w, t) {
-@@ -1131,7 +1459,8 @@
+@@ -1131,7 +1465,8 @@
        folderBySpace.set(w.id, folder);
        branchBySpace.set(
          w.id,
@@ -594,7 +629,7 @@
        );
        checkoutKeyBySpace.set(w.id, JSON.stringify([w.machine ?? null, folder]));
      }
-@@ -1185,10 +1514,11 @@
+@@ -1185,10 +1520,11 @@
      return IconButton({
        id: "space-new",
        icon: "plus",
@@ -608,7 +643,7 @@
      });
    }
  
-@@ -1213,7 +1543,8 @@
+@@ -1213,7 +1549,8 @@
        },
        trigger: IconButton({
          id: "space-sort",
@@ -629,12 +664,12 @@
  import { Spaces } from "./spaces.js";
  import { Agents } from "./agents.js";
  import { TEXT, Badge, Rail } from "./ui.js";
-@@ -81,21 +81,52 @@
+@@ -81,21 +81,53 @@
      // so its line carries on, and a worktree's own agents sit one step further in.
      // Every tab shows: a tab with agents as its agents, any other as itself.
      const shownTab = "shownTab" in view ? view.shownTab : focused()?.tab;
 +    // Local patch: resolve the rows once, preserving tab order and keyboard navigation.
-+    const paneById = new Map(view.allPanes.map((p) => [p.pane, p]));
++    const paneById = this.spaces.showCheckout && new Map(view.allPanes.map((p) => [p.pane, p]));
 +    const tabLead = (tab) => {
 +      const mine = (view.panesByTab.get(tab.id) ?? []).filter((p) => p.terminal);
 +      return mine.find((p) => p.focused) ?? mine[0];
@@ -651,6 +686,7 @@
 +      const groups = new Map();
 +      for (const x of items) {
 +        if (x.a) order.push(x.a.address);
++        if (!this.spaces.showCheckout) continue;
 +        x.pane = x.a ? paneById.get(x.a.pane) : tabLead(x.tab);
 +        const key = this.spaces.worktreeKey(w, x.pane);
 +        if (!key) continue;
@@ -701,7 +737,25 @@
        .border_b(1)
 --- a/git/checkouts.js
 +++ b/git/checkouts.js
-@@ -48,6 +48,9 @@
+@@ -27,8 +27,16 @@
+ // Branch, ahead/behind and repository, or null if this isn't a repository.
+ // Throws when Git couldn't be asked, so the caller keeps what it knew.
+ // Ref-only reads: they don't scan the worktree and don't wake the index watch.
+-export async function readCheckout(cwd, on) {
++export async function readCheckout(cwd, on, details = true) {
+   const git = (args) => exec("git", args, { cwd, on, timeout: GIT_TIMEOUT_MS });
++  // Local patch: navigation only needs to know which spaces are linked worktrees.
++  if (!details) {
++    const result = await git(["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"]);
++    if (result.code !== 0 && /not a git repository/i.test(result.stderr ?? "")) return null;
++    const [own, common] = result.stdout.split(/\r?\n/);
++    if (result.code !== 0 || !own || !common) throw new Error("Cannot read worktree grouping");
++    return { repo: JSON.stringify([on, common]), linked: own !== common };
++  }
+   const [top, common] = await both(
+     git(["rev-parse", "--path-format=absolute", "--show-toplevel"]),
+     git(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+@@ -48,6 +56,9 @@
    const root = top.stdout.replace(/\n$/, "");
    const repo = common.stdout.replace(/\n$/, "");
    const info = {

@@ -19,16 +19,11 @@ What each one does:
 - **Better Sidebar:** + and × on each space row, and in the lists view a chevron that collapses the
   space's tabs and agents (`foldSpaceButton`, remembered); the header + opens `new-menu`; a fixed A-Z sort
   icon. A press on + or × is not a drag, and a press whose release never reached the list is dropped
-  on the next move with no button held (otherwise a green drop line stays on screen). In the lists
-  view, `lists.js` places one `checkoutLine` per worktree. A shared line shows the number of rows
-  using it. `git/checkouts.js` keeps Git's top-level folder and machine so subfolders can share
-  one PR lookup. `panePlaces` follows each terminal's folder. Herdr branch changes trigger one
-  Git read, even when a stale terminal keeps reporting the previous branch. Watched local repos
-  have a one-minute fallback and the sidebar pauses polling when minimized. The
-  line's PR shows its most important fact (`prFacts`); a click on the number opens GitHub, a click
-  on the line focuses the agent and shows the panel named by the block's `prPanel` prop
-  (`openPRPanel`). Branches come from Git's own read first, then Herdr's: Herdr's report of a
-  terminal's branch can stay old for as long as an agent holds the terminal. The panel toggle takes
+  on the next move with no button held (otherwise a green drop line stays on screen).
+  Wheelhouse sets `showCheckout: false` on the lists block. It skips the checkout rows,
+  per-terminal Git reads, repository watches and PR observer. One `git rev-parse` call per
+  new space folder still identifies linked worktrees. Other layouts keep their existing
+  checkout display by default. The panel toggle takes
   `props.top` (px): its button sits that far from the top of the block instead of centred, so it
   stays on the tab bar's first line when the tabs wrap and the row grows.
 - **Better Tabs:** `props.windowButtons: false` stops it drawing the window controls, so a later

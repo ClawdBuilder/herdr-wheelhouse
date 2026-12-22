@@ -13,8 +13,6 @@
 - A + and × on each space in the sidebar: a new terminal or agent in that space, and close the space.
 - A chevron on each space in the sidebar that collapses its tabs and agents; it stays that way across restarts.
 - One OpenCode Go usage card per account, including keys kept by Hermes and dsh.
-- The sidebar lists each checkout once with its branch, pull request and checks. Click the number
-  to open the pull request or the branch to open the PRs panel.
 - A PRs panel, `wheelhouse-prs`, that also works in Windows spaces
   and labels its tabs Repo and Mine inside one repository. It reads GitHub in batches (several
   branches or pull requests per request, side by side), shows the checks of every one of your PRs,
@@ -27,8 +25,8 @@
 
 ### Changed
 
-- Agents and terminals sharing one checkout now share one branch and PR line with a count.
-  Separate worktrees keep their own lines, including when their branch names match.
+- Removed the branch, checkout count and PR status line from the left sidebar. Use Changes
+  and PR & CI on the right for Git details. The sidebar no longer queries GitHub.
 - Hidden Changes and PR & CI panels skip automatic reads. The sidebar pauses polling while
   minimized and avoids repeated Git scans when a terminal reports an old branch.
 - Mine uses one GitHub CLI call inside a single repository and keeps only in-folder PRs in its cache.

@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>See which agents share a branch, what changed, and whether the checks passed.</strong>
+  <strong>Follow your agents, review their changes, and see which checks passed.</strong>
 </p>
 
 <p align="center">
@@ -13,13 +13,9 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Wheelhouse is a Windows-first layout for [Herdr](https://herdr.dev). Your terminal stays in
-the middle. Pick a branch on the left to see its pull request and checks on the right.
-
-In the illustration above, two agents and a shell share `fix/retry`. The **×3** beside
-the branch tells you that all three work in the same checkout. If one switches branches,
-the other two see the change. Give an agent its own Git worktree when it needs to work
-independently.
+Wheelhouse is a Windows-first layout for [Herdr](https://herdr.dev). Pick an agent or
+terminal on the left. Your session stays in the middle while you review changes, pull
+requests and checks on the right.
 
 ## Install
 
@@ -52,9 +48,9 @@ Check the mods, switch to Wheelhouse and verify that Herdr reports no errors.
 
 ## Take a tour
 
-**Start with a space.** Expand it to see its agents, terminals and worktrees. Click the
-branch line to open **PR & CI**, or click the PR number to go straight to GitHub.
-Tabs wrap when the window gets narrow.
+**Start with a space.** Expand it to see its agents, terminals and worktrees. Pick a
+session, then use the toolbar to open **Changes** or **PR & CI**. Tabs wrap when the
+window gets narrow.
 
 | Right panel | What you can do |
 | :--- | :--- |
@@ -69,13 +65,13 @@ while agents work. The worker runs on the computer hosting Herdr, even for a rem
 ## What runs in the background
 
 Changes and PR & CI wait until their panel is visible before starting automatic reads.
-The sidebar shares a lookup across terminals in the same worktree. GitHub requests batch
-checks for several PRs at a time.
+The sidebar uses Git to group linked worktrees and makes no GitHub requests. The PR
+panel batches checks for several pull requests at a time.
 
 | Measured scenario | Before | After |
 | :--- | ---: | ---: |
 | Commands started by the two Git panels across five simulated folder switches with Usage open | 45 | **0** |
-| Git commands in one simulated minute with three panes sharing a watched checkout | 196 | **8** |
+| Sidebar Git commands in one simulated minute after loading three panes in a shared checkout | 196 | **0** |
 | Time to list **Mine** in one Windows repository, median of three live runs | 2.78 s | **1.77 s** |
 
 [See the audit and reproduce the measurements](docs/audit.md#measurements).

@@ -11,8 +11,8 @@ timers, Git watches and GitHub CLI. No service or extra runtime is needed.
 | High | Discard all could delete files outside the filter or beyond the 200-file limit. A single discard could unstage and overwrite staged work. | Both actions preserve the index. Bulk confirmation uses the displayed Changes rows and expires when the view changes. [Git actions](../mods/wheelhouse-git/lib.js) and [tests](../tests/wheelhouse-git/git-review-fixes.test.ts) |
 | High | A late Mine search could replace results after a folder switch. Older cached data could show PRs outside the folder. | Reads check the folder and request generation before publishing. The cache format changed and Mine retains only matching rows. [PR reads](../mods/wheelhouse-prs/main.js) |
 | High | Mine dropped conflicts while updating checks. Missing or partial check data could look green. A newer PR from another fork could match the branch. | The panel keeps merge status, handles incomplete results conservatively, prefers open PRs from known heads and honors explicit Herdr PR bindings. [Matching](../mods/wheelhouse-prs/lib.js) and [tests](../tests/wheelhouse-prs/refresh.test.ts) |
-| Medium | Repeating a checkout under every agent implied each agent had its own branch. | One line per worktree in a space. A shared line shows the row count. To work independently, start each agent in a separate worktree. [Sidebar patch](../patches/better-sidebar.diff) |
-| Medium | Both Git panels started work behind other panels. An old terminal branch could trigger repeated Git scans in the sidebar. | Hidden panels defer automatic reads. Watched checkouts use a slower fallback. A branch report triggers a read when it changes. [Visibility test](../tests/wheelhouse-git/support/visibility.mjs) |
+| Medium | Repeating a checkout under every agent implied each agent had its own branch. | The sidebar now lists spaces, agents and tabs. Changes and PR & CI show checkout details on the right. [Sidebar patch](../patches/better-sidebar.diff) |
+| Medium | Both Git panels started work behind other panels. An old terminal branch could trigger repeated Git scans in the sidebar. | Hidden panels defer automatic reads. The sidebar skips branch and PR lookups. [Visibility test](../tests/wheelhouse-git/support/visibility.mjs) |
 
 ## Measurements
 
@@ -23,9 +23,14 @@ medians of three alternating runs. Network latency varies.
 | Scenario | Before | After |
 | --- | ---: | ---: |
 | Five folder switches with Usage selected, both Git panels combined | 40 Git and 5 GitHub CLI | 0 |
-| One simulated minute with three panes sharing a watched checkout and a stale branch report | 196 Git and 1 GitHub CLI | 8 Git and 1 GitHub CLI |
+| One simulated minute after loading three panes sharing a checkout and reporting a stale branch | 196 Git and 1 GitHub CLI | 0 |
 | PR & CI → Repo, time to list | 2.05 s | 1.99 s |
 | PR & CI → Mine, time to list | 2.78 s and 5 commands | 1.77 s and 4 commands |
+
+The sidebar test excludes initial loading. In the same simulation the sidebar used one
+`git rev-parse` call at startup for worktree grouping and no GitHub CLI calls. An earlier
+version that showed one line per checkout used eight Git calls and one GitHub CLI call
+during the measured minute.
 
 The baseline Changes panel opened in 957 ms and rendered its initial list in 4.23 ms in
 Herdr's engine. It started two Git commands per simulated idle minute while visible in this

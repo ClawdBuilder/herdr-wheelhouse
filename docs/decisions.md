@@ -19,22 +19,14 @@ Patched:
   spaces, so nothing added a terminal to an existing space.
 - The header + opens `new-menu` too (terminal, agents, new space, worktree), as Herdr's own + does.
 - The sort button shows a fixed A-Z icon: the Manual sort's grip icon was taken for a ⋮ menu.
-- Show each checkout once. A branch belongs to a Git worktree, and repeating its PR under every
-  agent suggested separate ownership. When all rows in a space share one checkout, its branch and
-  PR sit above them with a ×N count. In a mixed space each checkout appears under its first row.
-  Match by machine and worktree root so subfolders group together and separate worktrees stay
-  distinct. A single agent keeps its own line. The selected space also shows ↑↓. Omit main,
-  master and the space's own name. To work on different branches, give agents distinct worktrees.
-- The checkout uses the same elbow as a sub-agent row. Its PR number opens GitHub, and the line
-  itself opens the PRs panel for the row. A shared space line keeps the focused member when
-  possible. Beside the number is the most important fact (✗ failed checks, conflicts, changes asked, ● checks running, behind,
-  draft, ✓ ready, ✓ approved, ✓ checks passed); its tooltip lists them all. One fact, not all, so the
-  branch name keeps room in a 268px sidebar. Chosen from Branch PR's stats line; right-click actions
-  and sending a failure to the agent were offered and left out for now.
+- Keep the left sidebar for navigation. A separate line for branch, checkout count and PR status
+  took space away from agents and repeated the right panel. The lists block sets
+  `showCheckout: false` and uses Git only to group linked worktree spaces. Agents in the same
+  checkout still share a branch. Use distinct worktrees for independent branches.
 
-**Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. It follows the focused
-terminal, so the sidebar's line opens it on that agent's checkout. Read-only: `gh` reads and `git`
-reads. Inside one repository its tabs read **Repo** (this branch's PR first, then the repo's open
+**Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. Open it from the
+toolbar. It follows the focused terminal by default and uses read-only `gh` and `git` commands.
+Inside one repository its tabs read **Repo** (this branch's PR first, then the repo's open
 PRs) and **Mine** (only yours). On a folder of many repositories, **Workspace** shows each repository on a
 feature branch with its PR and checks. **Mine** searches up to 1,000 open PRs by the signed-in user
 and filters the search metadata by the folder's GitHub remotes, ignoring case, before reading checks,

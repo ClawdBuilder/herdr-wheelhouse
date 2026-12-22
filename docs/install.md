@@ -95,8 +95,8 @@ Herdr asks that a person hear this before adding a layout:
   `node`, `agy`, `gh` and, on Windows, PowerShell; with the patch, also `wsl.exe` to list the WSL
   distros already running, whose home folders it then reads, and `sandglass-claude-usage.json` in
   Herdr's home, which its status line script writes from Claude Code's sessions.
-- **Better Sidebar** runs `git`, `gh` and `hc`; with the patch, `git` and `gh` for each
-  terminal's folder, not only each space's.
+- **Better Sidebar** uses `hc` for machines and `git rev-parse` for worktree grouping.
+  Wheelhouse disables the sidebar's GitHub lookups.
 - **Better Changes** runs `git` and writes: stage, commit, amend.
 - **Better Files** runs `git` and `hc`. On Windows it uses PowerShell to list and search files
   and to open a local path with the app registered for its file type.

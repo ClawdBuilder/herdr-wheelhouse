@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1400" height="794" viewBox="0 0 1400 794" role="img" aria-labelledby="title desc">
   <title id="title">Wheelhouse for Herdr</title>
-  <desc id="desc">Illustrated session with sample data. Three rows in a project share the same branch and pull request. The terminal shows a small fix, and the PR panel shows the checks for that branch.</desc>
+  <desc id="desc">Illustrated session with sample data. The sidebar lists agents and terminals. The selected agent fixes a retry delay, and the right panel shows pull requests and checks.</desc>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="1" y2=".4">
       <stop stop-color="#151c13"/><stop offset=".5" stop-color="#10160f"/><stop offset="1" stop-color="#253620"/>
@@ -12,10 +12,6 @@
     <g id="tide" fill="none" stroke="url(#ink)" stroke-width="1.6">
       <use xlink:href="#coast"/><use xlink:href="#coast" y="10"/><use xlink:href="#coast" y="20"/>
       <use xlink:href="#coast" y="30"/><use xlink:href="#coast" y="40"/><use xlink:href="#coast" y="50"/>
-    </g>
-    <g id="branch" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-      <circle cx="5" cy="4" r="2.5"/><circle cx="5" cy="16" r="2.5"/><circle cx="16" cy="5" r="2.5"/>
-      <path d="M5 6.5v7M16 8q0 6-8.5 7"/>
     </g>
     <g id="pr" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="4" cy="4" r="2.6"/><circle cx="4" cy="16" r="2.6"/><circle cx="16" cy="16" r="2.6"/>
@@ -86,19 +82,14 @@
     <use xlink:href="#pr" x="1057" y="19" color="#c4f36b"/>
     <use xlink:href="#sun" transform="translate(1156 29)" color="#c4f36b"/>
 
-    <!-- Three rows, one shared checkout -->
+    <!-- Spaces, agents and terminals -->
     <rect x="15" y="74" width="95" height="34" rx="9" fill="#232622"/>
     <text x="31" y="97" class="bold" style="font-size:17px">Spaces</text>
     <text x="131" y="97" class="sub">Agents</text><text x="251" y="99" class="dim" style="font-size:26px">+</text>
     <use xlink:href="#down" x="23" y="139"/><text x="49" y="148" class="sub">This computer</text>
     <use xlink:href="#down" x="23" y="187"/><text x="49" y="195" class="bold">harbor</text>
     <text x="223" y="195" class="dim">+　×</text>
-    <path d="M31 206v9q0 9 10 9h4" class="line"/>
-    <use xlink:href="#branch" x="54" y="214" color="#a6b09f"/>
-    <rect x="81" y="211" width="35" height="25" rx="6" fill="#222820"/>
-    <text x="88" y="230" class="sub">×3</text>
-    <text x="124" y="230" class="sub">fix/retry</text><text x="202" y="230" class="cyan">#42</text>
-    <use xlink:href="#tick" x="253" y="214"/>
+    <g transform="translate(0 -35)">
     <rect x="25" y="249" width="257" height="42" rx="9" fill="#283322"/>
     <use xlink:href="#agent" x="41" y="259" color="#e8ece4"/>
     <text x="77" y="276">Fix retry delay</text><circle cx="263" cy="270" r="4.5" fill="#c4f36b"/>
@@ -109,11 +100,9 @@
     <use xlink:href="#down" x="23" y="410"/><text x="49" y="418" class="bold">docs</text>
     <use xlink:href="#agent" x="41" y="439" color="#a6b09f"/>
     <text x="77" y="456" class="dim">Update examples</text>
-    <path d="M50 466v9q0 9 10 9h5" class="line"/>
-    <use xlink:href="#branch" x="75" y="474" color="#a6b09f"/>
-    <text x="104" y="490" class="sub">docs/setup</text><text x="202" y="490" class="cyan">#39</text><circle cx="262" cy="484" r="5" fill="#ffd080"/>
-    <path d="m23 531 5 5-5 5" fill="none" stroke="#a6b09f" stroke-width="2"/>
-    <text x="49" y="542" class="bold">sandbox</text>
+    <path d="m23 498 5 5-5 5" fill="none" stroke="#a6b09f" stroke-width="2"/>
+    <text x="49" y="509" class="bold">sandbox</text>
+    </g>
 
     <!-- A sample terminal session -->
     <rect x="304" y="69" width="628" height="492" rx="11" fill="#0a0a0a" stroke="#a3c960" stroke-width="1.5"/>

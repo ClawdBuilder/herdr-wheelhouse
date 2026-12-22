@@ -24,11 +24,7 @@
             "mod": "better-sidebar",
             "props": {
               "view": "lists",
-              "prPanel": {
-                "container": "panel",
-                "stack": "panel-body",
-                "target": "prs"
-              }
+              "showCheckout": false
             }
           },
           "min": 90
