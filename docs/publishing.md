@@ -14,7 +14,7 @@ has said yes:
       so far was to point at them: either the patches are upstream and unchanged copies ship, or
       patched copies ship as forks. Either way, keep their licenses and extend `NOTICE`
       (munza/herdr-mods is Apache-2.0, Sandglass is MIT).
-- [ ] `jig-lime` and `jig-keep-awake` ship with Wheelhouse, or jig-herdr is a stated requirement.
+- [x] The Wheelhouse theme and Windows keep-awake controls ship with the layout.
 - [ ] `RECIPE.md` is written from the real files, in Herdr's order, and a fresh build from it passes
       its own "Done when" checks.
 - [ ] `preview.png` is a fresh `herdr-app shot` at the repo root, showing no private space names,

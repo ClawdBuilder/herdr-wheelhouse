@@ -1,5 +1,5 @@
 // Fails when an author or committer email in the checked range matches the private scan list. The list is never in this
-// repository: point JIG_SCAN_WORDS at it, or leave the default ~/.config/jig/scan-words.txt. Without a list (a fork's CI)
+// repository: point WHEELHOUSE_SCAN_WORDS at it, or leave the default ~/.config/wheelhouse/scan-words.txt. Without a list (a fork's CI)
 // only the built-in public identities pass and every other address warns, so a fork is not blocked by a missing file.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9,8 +9,8 @@ import path from "node:path";
 /** Addresses a public commit may use without the private list. */
 const PUBLIC = [/^noreply@example\.com$/i, /^[^@\s]+@users\.noreply\.github\.com$/i, /^mrigankamondal10@gmail\.com$/i];
 
-const wordFile = process.env.JIG_SCAN_WORDS || path.join(homedir(), ".config", "jig", "scan-words.txt");
-const wordText = process.env.JIG_SCAN_WORDS_TEXT;
+const wordFile = process.env.WHEELHOUSE_SCAN_WORDS || path.join(homedir(), ".config", "wheelhouse", "scan-words.txt");
+const wordText = process.env.WHEELHOUSE_SCAN_WORDS_TEXT;
 let words = [];
 if (wordText !== undefined) {
     // CI passes the private list as a repository secret; it is newline-separated text.
@@ -30,12 +30,12 @@ if (wordText !== undefined) {
 }
 
 const range =
-    process.env.JIG_COMMIT_RANGE ||
+    process.env.WHEELHOUSE_COMMIT_RANGE ||
     (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}..HEAD` : "origin/main..HEAD");
 
 /** The fake log seam the tests use; otherwise git itself. */
 function gitLog() {
-    const fake = process.env.JIG_GIT_LOG;
+    const fake = process.env.WHEELHOUSE_GIT_LOG;
     if (fake !== undefined) return readFileSync(fake, "utf8");
     return execFileSync("git", ["log", "--format=%H%x1f%ae%x1f%ce", range], {
         encoding: "utf8",

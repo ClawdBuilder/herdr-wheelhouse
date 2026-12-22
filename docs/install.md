@@ -27,15 +27,14 @@ outside Herdr's home. Use the folder inside each ZIP as the source.
 
 | Source | Copy from that source |
 | --- | --- |
-| [jig-herdr](https://github.com/ClawdBuilder/jig-herdr/archive/3173403311d3aff607af27df41990c9d0fcbb66a.zip) | `themes/jig-lime.json` and `mods/jig-keep-awake/` only |
 | [Herdr Mods](https://github.com/munza/herdr-mods/archive/35425e69d48523e8d90cfb7611524b0af8827e24.zip) | The inner `<name>/mods/<name>/` folder for `better-sidebar`, `better-tabs`, `better-files`, `better-changes` and `better-config` |
 | [Sandglass](https://github.com/Delemangi/sandglass/archive/ac84dd9e8dc2b1dbb36079d66c84c51a2e98d4a7.zip) | `mods/sandglass/` |
-| This repository | `mods/keep-awake-button/`, `mods/wheelhouse-git/`, `mods/wheelhouse-prs/` and `layouts/wheelhouse.json` |
+| This repository | `themes/wheelhouse.json`, `layouts/wheelhouse.json` and the three folders in `mods/` (`wheelhouse-controls`, `wheelhouse-git`, `wheelhouse-prs`) |
 
 Collect the folders in a temporary directory with three subfolders named `themes`,
 `mods` and `layouts`. Each mod should have a path like `mods/better-files/mod.json`.
-The full jig-herdr installer also installs other layouts and key bindings. Wheelhouse
-only needs the two entries listed above.
+The theme and toolbar controls come with Wheelhouse. No additional layout or key bindings
+are required.
 
 Apply the [four patches](patches.md#re-apply-after-an-update) to the temporary copies.
 Include the extra SVG for Better Sidebar and the usage script for Sandglass. The
@@ -54,8 +53,8 @@ Include the extra SVG for Better Sidebar and the usage script for Sandglass. The
 
 ```powershell
 $herdrHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { "$HOME/.config/herdr-app" }
-$mods = 'jig-keep-awake', 'better-sidebar', 'better-tabs', 'better-files', 'better-changes',
-        'better-config', 'sandglass', 'keep-awake-button', 'wheelhouse-git', 'wheelhouse-prs'
+$mods = 'better-sidebar', 'better-tabs', 'better-files', 'better-changes', 'better-config',
+        'sandglass', 'wheelhouse-controls', 'wheelhouse-git', 'wheelhouse-prs'
 foreach ($mod in $mods) {
     herdr-app check "$herdrHome/mods/$mod" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Check failed for $mod" }
@@ -102,7 +101,9 @@ Herdr asks that a person hear this before adding a layout:
 - **Better Files** runs `git` and `hc`. On Windows it uses PowerShell to list and search files
   and to open a local path with the app registered for its file type.
 - **Better Config** writes other mods' `mod.json` and `keys.json`.
-- **keep-awake-button** runs nothing; jig-keep-awake runs the platform's sleep tool.
+- **wheelhouse-controls** runs a local PowerShell helper while a Windows power request is
+  active. It writes a short-lived request and an acknowledgement under Herdr's home. Closing
+  the layout releases the request. Windows power plan settings stay unchanged.
 - **wheelhouse-prs** runs `git` (reads), `gh` (reads only, including `gh api graphql` queries) and, on
   other machines such as WSL, a POSIX `sh` script that finds the repositories in a folder. On Windows it
   finds them with Herdr's file reads instead, and falls back to Git for Windows' own `bin/sh.exe` for a

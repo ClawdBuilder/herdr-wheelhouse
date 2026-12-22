@@ -1,4 +1,4 @@
-// Wheelhouse's Changes panel, started as jig-herdr's jig-git (jig-herdr is no longer maintained).
+// Wheelhouse's Changes panel.
 // Every git checkout under the folder the focused terminal is in (or the space's folder: the header's toggle), with their
 // changes and what is waiting on origin: a VS Code-style source control list. A main checkout's linked worktrees
 // follow it, indented. One shell script per refresh reads them all (see lib.js; on Windows, discover.js); a click on a

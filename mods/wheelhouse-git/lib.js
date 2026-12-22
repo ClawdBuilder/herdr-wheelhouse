@@ -140,7 +140,7 @@ if [ -n "\${2-}" ]; then
 else
   { if [ -n "$top" ]; then echo "$top"; else find_repos; fi; } | awk '!seen[$0]++' > "$tmp/list"
 fi
-cap=\${JIG_SCAN_JOBS:-$((4 * $(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 8)))}
+cap=\${WHEELHOUSE_SCAN_JOBS:-$((4 * $(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 8)))}
 case $cap in ''|*[!0-9]*) cap=32;; esac
 [ "$cap" -ge 1 ] || cap=32
 n=0
@@ -496,7 +496,7 @@ const folderOf = (path) => segmentsOf(path).pop() ?? "";
 const parentOf = (path) => segmentsOf(path).slice(0, -1).join("/") || "/";
 
 /**
- * How one checkout is named in the list: its folder; a worktree drops its main checkout's name ("jig-dark" -> "dark",
+ * How one checkout is named in the list: its folder; a worktree drops its main checkout's name ("app-dark" -> "dark",
  * "orders-api-42" -> "42") when something is left, and takes its parent folder when the folder is the main's name again
  * ("worktrees/PROJ-42/orders-api" -> "PROJ-42"); `dir` is the caller's tag for two rows that would otherwise read the
  * same.

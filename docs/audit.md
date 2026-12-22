@@ -43,11 +43,11 @@ npm run bench:prs -- --win $checkout --runs 3
 
 ## Standards
 
-The installed layout matches apart from its preview. All three owned mod folders and the
+The installed layout and theme match the project. All three owned mod folders and the
 patched files reconstructed from pinned upstream match byte for byte. Herdr's mod checks
 passed and its live status reported no errors. The local private word list was unavailable.
 The scan checked secret patterns and the email guard used its fallback rules. Repeat with
-the private list before publishing. All 136 local tests passed. The current CI workflow
+the private list before publishing. All 136 panel tests passed. The current CI workflow
 runs the file checks and scans only, so run `npm test` separately until CI covers the suite.
 
 ## Next priorities

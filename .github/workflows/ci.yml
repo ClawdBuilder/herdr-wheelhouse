@@ -31,12 +31,12 @@ jobs:
             - name: Commit email guard
               # The private word list is a repository secret. Fork pull requests get no secrets, so they stay warn-only.
               env:
-                  JIG_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
+                  WHEELHOUSE_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
               run: node scripts/check-commit-emails.mjs
 
             - name: Company words and secrets
               env:
-                  JIG_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
+                  WHEELHOUSE_SCAN_WORDS_TEXT: ${{ secrets.SCAN_WORDS }}
               run: node scripts/scan-company-strings.mjs
 
     ci-ok:

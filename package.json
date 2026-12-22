@@ -12,7 +12,7 @@
     "check:files": "node scripts/check-files.mjs",
     "scan": "node scripts/scan-company-strings.mjs",
     "check:emails": "node scripts/check-commit-emails.mjs",
-    "test": "node --import ./tests/wheelhouse-git/support/git-env.mjs --test --test-timeout=120000 \"tests/wheelhouse-git/*.test.ts\" \"tests/wheelhouse-prs/*.test.ts\"",
+    "test": "node --import ./tests/wheelhouse-git/support/git-env.mjs --test --test-timeout=120000 \"tests/wheelhouse-controls/*.test.mjs\" \"tests/wheelhouse-git/*.test.ts\" \"tests/wheelhouse-prs/*.test.ts\"",
     "bench:changes": "node scripts/bench-wheelhouse-git.mjs",
     "bench:prs": "node scripts/bench-wheelhouse-prs.mjs"
   }

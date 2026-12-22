@@ -14,7 +14,7 @@
        .child(this.renderTabList(t))
        .child(this.renderToolbar(t));
 -    if (window()?.buttons) bar.children(this.windowButtons());
-+    // Local patch: props.windowButtons false leaves the window controls to a later block (keep-awake-button).
++    // Local patch: props.windowButtons false leaves the window controls to a later block.
 +    if (window()?.buttons && props()?.windowButtons !== false) bar.children(this.windowButtons());
      const preview = this.dragPreview(t);
      if (preview) bar.child(preview);

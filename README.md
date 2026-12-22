@@ -27,8 +27,8 @@ You'll need **Herdr Desktop**, **Git for Windows**, **Node.js 24** and **GitHub 
 signed in to the account you use for pull requests. The layout was tested on Windows 11
 with Herdr 0.1.21.
 
-**[Follow the Windows setup guide →](docs/install.md)** &nbsp; The layout uses three
-Wheelhouse mods, a theme and keep-awake worker from jig-herdr, and four patches to
+**[Follow the Windows setup guide →](docs/install.md)** &nbsp; Wheelhouse includes its
+black-and-lime theme, Windows controls, Git and PR panels, and four patches for
 third-party mods. The guide links to the exact versions and explains what they access.
 
 <details>
@@ -85,7 +85,7 @@ The timings depend on the network and repository. The command counts come from s
 
 ```sh
 npm run check   # Validate the layout, mods, upstream patches and public files
-npm test        # Run the Git and PR panel tests
+npm test        # Run the Windows controls, Git and PR panel tests
 ```
 
 The checks fetch the pinned upstream sources. On Windows, run the tests from Git Bash
@@ -97,7 +97,6 @@ so the Git tools are on your path. Herdr loads its installed copy. See the
 
 ---
 
-Built on [Herdr Mods](https://github.com/munza/herdr-mods),
-[Sandglass](https://github.com/Delemangi/sandglass) and
-[jig-herdr](https://github.com/ClawdBuilder/jig-herdr).
+With [Herdr Mods](https://github.com/munza/herdr-mods) and
+[Sandglass](https://github.com/Delemangi/sandglass).
 Wheelhouse is [MIT licensed](LICENSE). [Third-party notices](NOTICE) cover the patched code.

@@ -34,8 +34,7 @@ Patched:
 
 **Right panel PRs: wheelhouse-prs** (PR & CI), between Changes and Usage. It follows the focused
 terminal, so the sidebar's line opens it on that agent's checkout. Read-only: `gh` reads and `git`
-reads. It started as jig-herdr's jig-prs; jig-herdr is no longer maintained, so Wheelhouse keeps its
-own copy. Inside one repository its tabs read **Repo** (this branch's PR first, then the repo's open
+reads. Inside one repository its tabs read **Repo** (this branch's PR first, then the repo's open
 PRs) and **Mine** (only yours). On a folder of many repositories, **Workspace** shows each repository on a
 feature branch with its PR and checks. **Mine** searches up to 1,000 open PRs by the signed-in user
 and filters the search metadata by the folder's GitHub remotes, ignoring case, before reading checks,
@@ -61,9 +60,8 @@ discard both preserve staged work, including staged additions with later edits. 
 into one line. Once the folder holds linked worktrees, a **Repos | Worktrees** switch appears: Repos is
 one band per repository, its worktrees listed inside it (a click opens one in Worktrees); Worktrees is
 one band per linked worktree, where agents work, with the agents working in it. A click on a file opens it in Better
-Changes' diff tab, so Better Changes stays installed for that tab and the pane header. It started as
-jig-herdr's jig-git, restyled after the herdr.dev git panels (git-workbench's repo bands, the
-Staged/Changes sections of VS Code-like panels). On Windows it reads without `sh`: Herdr's file reads
+Changes' diff tab, so Better Changes stays installed for that tab and the pane header. Each
+repository has its own Staged and Changes sections. On Windows, Herdr's file reads
 find the checkouts and plain `git` reads them, 8 at a time; on other machines one `sh` script reads
 them all.
 
@@ -80,7 +78,7 @@ It is built for speed, measured on 16 feature branches and 28 open PRs:
 - **GitHub reads go in batches.** Each branch still gets its own lookup, but up to 8 travel in one
   `gh api graphql` request (one alias per repository and branch), and batches run side by side:
   Workspace took 2–3 s instead of 5 s. Mine searches once, then reads the checks of every PR, 7 per
-  request (3 s for all 28, where jig-prs took 5.5 s for the first 15). Small batches beat one big
+  request (3 s for all 28 in one test, down from 5.5 s for the first 15). Small batches beat one big
   request: GitHub answers a big batch of check rollups slower.
 - **Mine's search starts beside the repo search**, since it does not depend on the folder.
 - **On Windows it finds repositories without `sh`**: Herdr's file reads and `git` run directly, two
@@ -94,14 +92,16 @@ It is built for speed, measured on 16 feature branches and 28 open PRs:
 **Top bar**, left to right: tabs that wrap so every tab stays visible (Better Tabs), the Files,
 Changes, PRs and Usage buttons, the keep-awake sun, the right-panel toggle, the window controls. The
 window controls come last, close at the far right. Better Tabs draws its own controls before any
-later block, so the layout turns them off (`windowButtons: false`, patched) and keep-awake-button
+later block, so the layout turns them off (`windowButtons: false`, patched) and wheelhouse-controls
 draws them. The panel buttons show icons only (`buttonLabels: false`, patched), names in the tooltip, so
 the tabs wrap later. When they do wrap, the row grows; the sun, panel toggle and window controls sit
 `top: 8` px down (patched in the panel toggle) rather than centred, level with the first line of tabs.
 
-**Keep-awake sun** beside the right-panel toggle: a click turns keep-awake on or off, a right-click
-opens jig-keep-awake's menu. The sun only records the wish; the `jig-keep-awake` worker, a 0px block
-in the sidebar, holds the request.
+**Keep-awake sun.** Click to turn the Windows power request on or off. Right-click to choose
+agent mode or whether to keep the screen on. Agent mode holds the request while an agent is
+working or blocked and for five minutes afterwards. The toolbar owns the local PowerShell
+helper. It renews the request every 30 seconds while needed, and the helper exits after 75
+seconds without a renewal. The sun lights only after Windows acknowledges the request.
 
 **Right panel:** Files (Better Files), Changes (wheelhouse-git), PRs (wheelhouse-prs), Usage
 (Sandglass), one at a time, each in the same frame: 10 px rounded corners, a 1 px `border` line, the
@@ -128,18 +128,17 @@ documented way out; it keeps no usage file). A status line script that prints no
 Sandglass, so while any Claude Code session is working the endpoint is not asked at all. Windows and
 WSL share one account and one file.
 
-**Theme `jig-lime`** (black and lime), from the owner's jig-herdr package, on every layout.
+**Theme.** [Wheelhouse](../themes/wheelhouse.json) uses black and lime, with cyan for work in
+progress and amber for tasks that need attention.
 
 **Left out:** munza's Branch PR and Branch Issue helpers. They need Go, which is not installed.
 
-**Home:** its own public repo, ClawdBuilder/herdr-wheelhouse, MIT, with jig-herdr's repository
-settings, branch rules and checks.
+**Repository.** ClawdBuilder/herdr-wheelhouse is public under the MIT license. Changes reach
+`main` through a pull request after `ci-ok` passes.
 
 ## Open
 
 - **Right panel.** Files, Changes, PRs and Usage are in the current build. The final set
   for the Herdr gallery is still open.
 - **Listing on herdr.dev:** later, once the right panel is decided. See [publishing.md](publishing.md).
-- **keep-awake-button:** fold it into jig-keep-awake as a view (proposed), which would remove the
-  separate 0px worker block.
 - **The patches:** offer them upstream, or publish forks. See [patches.md](patches.md).

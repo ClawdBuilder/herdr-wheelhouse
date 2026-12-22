@@ -1,16 +1,16 @@
 // Scans this public tree for company words supplied from outside it. The word list is never in the repo: CI passes it
-// as JIG_SCAN_WORDS_TEXT (a repository secret); locally, point JIG_SCAN_WORDS at a private file (default
-// ~/.config/jig/scan-words.txt). Without either, only secret shapes are checked. Same list as ClawdBuilder/jig-herdr.
+// as WHEELHOUSE_SCAN_WORDS_TEXT (a repository secret); locally, point WHEELHOUSE_SCAN_WORDS at a private file (default
+// ~/.config/wheelhouse/scan-words.txt). Without either, only secret shapes are checked.
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const wordFile = process.env.JIG_SCAN_WORDS || path.join(homedir(), ".config", "jig", "scan-words.txt");
+const wordFile = process.env.WHEELHOUSE_SCAN_WORDS || path.join(homedir(), ".config", "wheelhouse", "scan-words.txt");
 let words = [];
 let note = "secrets only (no word list)";
 try {
-    words = (process.env.JIG_SCAN_WORDS_TEXT ?? readFileSync(wordFile, "utf8"))
+    words = (process.env.WHEELHOUSE_SCAN_WORDS_TEXT ?? readFileSync(wordFile, "utf8"))
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
@@ -27,7 +27,7 @@ function walk(dir) {
         if (entry.name === ".git" || entry.name === "node_modules") continue;
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(file);
-        else if (/\.(ts|js|md|json|mjs|yml|yaml|txt|diff|svg)$/.test(entry.name)) {
+        else if (/\.(ts|js|md|json|mjs|yml|yaml|txt|diff|svg|ps1|sh)$/.test(entry.name)) {
             const text = readFileSync(file, "utf8");
             if (SECRET.test(text) || BANNED?.test(text)) {
                 console.log(path.relative(ROOT, file));

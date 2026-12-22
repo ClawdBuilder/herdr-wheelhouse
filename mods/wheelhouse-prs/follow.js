@@ -1,4 +1,4 @@
-// Which folder the panel shows (from jig-herdr's repo panels).
+// Which folder the panel shows.
 // Follow the focused terminal by default, or the space's folder when the header says Space. The choice is per space, and
 // one for both git panels: Changes and PR & CI keep it in Herdr's shared state under FOLLOW, so flipping it in one flips
 // the other. A choice made before that, in this mod's localStorage, still counts until the next flip.

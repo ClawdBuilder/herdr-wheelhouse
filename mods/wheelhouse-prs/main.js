@@ -1,4 +1,4 @@
-// Wheelhouse's PR & CI panel, started as jig-herdr's jig-prs.
+// Wheelhouse's PR & CI panel.
 // PR & CI for the space's folder. Inside one git repository: that repository's pull requests. On a folder that holds
 // many repositories (and worktrees): a band per GitHub repository with the pull request of each of its checkouts on a
 // feature branch, and, on the second tab, all of yours, by repository. Drawn with the Changes panel's kit (panel-kit.js,

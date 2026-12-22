@@ -1,16 +1,16 @@
 # Wheelhouse
 
-Wheelhouse is a layout for the Herdr desktop app: `layouts/wheelhouse.json`, the owner's own mods
-`mods/keep-awake-button/`, `mods/wheelhouse-git/` and `mods/wheelhouse-prs/`, and `patches/` for
+Wheelhouse is a layout for the Herdr desktop app. It includes `layouts/wheelhouse.json`,
+`themes/wheelhouse.json`, `mods/wheelhouse-controls/`, `mods/wheelhouse-git/`,
+`mods/wheelhouse-prs/` and `patches/` for
 the third-party mods it uses. It is not listed in the Herdr gallery yet.
 Read Herdr's guide to layouts, mods and commands in `~/.config/herdr-app/AGENTS.md` before
 writing layout or mod code.
 
 ## The installed copy
 
-Herdr runs what is in `~/.config/herdr-app`, never this folder. There the layout is
-`layouts/jig-helm.json` (the project's first name; it differs from `layouts/wheelhouse.json` only
-in `preview`). Make a change in the installed copy, watch it live, then bring it here:
+Herdr runs the copy in `~/.config/herdr-app`. The layout and theme both use the name
+`wheelhouse`. Make a change in the installed copy, watch it live, then bring it here.
 
 - `herdr-app check <mod folder>` after editing a mod; Herdr reloads the mod at once.
 - `herdr-app status` shows the layout on screen and its errors; `herdr-app shot <file.png>` saves
@@ -21,8 +21,7 @@ A change is finished when:
 - `npm run check` passes: layout and mod files, patches against their pinned upstream, the private
   word and secret scan, and commit emails (the same checks CI runs as `ci-ok`);
 - `herdr-app check` passes for every mod you touched, and `herdr-app status` shows `"errors": []`;
-- this folder matches the installed copy: the layout compared as JSON apart from `preview`, each
-  own mod by `diff -r`;
+- the installed layout and theme match this folder as JSON and each owned mod matches by `diff -r`;
 - each third-party mod you touched has its diff in `patches/` regenerated and verified
   ([docs/patches.md](docs/patches.md));
 - a change a person would notice has a line under `[Unreleased]` in `CHANGELOG.md`.
@@ -32,11 +31,10 @@ A change is finished when:
 - The repo is public: ClawdBuilder/herdr-wheelhouse. Every change reaches `main` through a pull
   request that passes `ci-ok`; pushes to `main` are blocked. Before a push, release or public post,
   get the owner's yes and check `gh auth status`: more than one GitHub account is logged in.
-- What goes public is checked for the owner's private words (`npm run scan`, list in
-  `~/.config/jig/scan-words.txt`, shared with jig-herdr). Pictures escape that scan: before adding a
-  screenshot, look at it for space names, terminal text and usage figures.
-- jig-herdr is no longer maintained: a Herdr mod the owner keeps lives here, and a fix to one of
-  jig-herdr's mods is made in a copy here.
+- Run `npm run scan` with the private list at `~/.config/wheelhouse/scan-words.txt` or point
+  `WHEELHOUSE_SCAN_WORDS` at a private file. CI passes the `SCAN_WORDS` secret through
+  `WHEELHOUSE_SCAN_WORDS_TEXT`. Inspect screenshots for space names, terminal text and usage figures.
+- Keep Wheelhouse self-contained. Its theme and Windows controls ship in this repository.
 - Change Herdr's shipped layouts and mods through clones (`layout.clone`, `mod.clone`); Herdr
   replaces its own files on every start.
 - Install a mod whose `mod.json` sets `place` to anything but `none` while the shipped `main`

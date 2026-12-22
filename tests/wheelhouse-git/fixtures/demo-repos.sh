@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deterministic demo repositories (from jig-herdr's screenshots), for git-scan.test.ts. Writes only under DEMO_ROOT.
+# Deterministic demo repositories for git-scan.test.ts. Writes only under DEMO_ROOT.
 # Ages are relative to the run; the history's shape is fixed.
 set -eu
 

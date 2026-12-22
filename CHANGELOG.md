@@ -7,17 +7,19 @@
 - In Files on Windows, Ctrl+click a local file to open it in its default app, or choose
   **Open in → Default app** from the preview. Common scripts and programs show a menu first.
 - The Wheelhouse layout: Better Sidebar on the left, wrapping tabs, a keep-awake sun beside the right-panel toggle and
-  the window controls last, and Files, Changes and Usage (Sandglass) on the right, in the `jig-lime` theme.
+  the window controls last, and Files, Changes, PRs and Usage (Sandglass) on the right.
+- Wheelhouse now ships its own black-and-lime theme and Windows keep-awake controls.
+  The sun in the toolbar controls sleep and the screen while agents work.
 - A + and × on each space in the sidebar: a new terminal or agent in that space, and close the space.
 - A chevron on each space in the sidebar that collapses its tabs and agents; it stays that way across restarts.
 - One OpenCode Go usage card per account, including keys kept by Hermes and dsh.
-- Beneath each agent and terminal in the sidebar, its own branch and pull request, with its checks,
-  review or merge state; a click opens the pull request or the new PRs panel.
-- A PRs panel, `wheelhouse-prs` (started from jig-herdr's jig-prs), that also works in Windows spaces
+- The sidebar lists each checkout once with its branch, pull request and checks. Click the number
+  to open the pull request or the branch to open the PRs panel.
+- A PRs panel, `wheelhouse-prs`, that also works in Windows spaces
   and labels its tabs Repo and Mine inside one repository. It reads GitHub in batches (several
   branches or pull requests per request, side by side), shows the checks of every one of your PRs,
   and finds repositories on Windows in a fraction of a second.
-- A Changes panel, `wheelhouse-git` (started from jig-herdr's jig-git), in place of Better Changes: every
+- The Changes panel, `wheelhouse-git`, shows every
   repository and worktree under the focused folder with its branch, ahead/behind and line counts, and
   per-file stage, unstage and discard, commit, fetch, pull and push. A click on a file opens its diff in
   Better Changes' diff tab. It works in Windows spaces too.
