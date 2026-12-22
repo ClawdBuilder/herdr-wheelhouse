@@ -1,8 +1,9 @@
 # Wheelhouse
 
 Wheelhouse is a layout for the Herdr desktop app: `layouts/wheelhouse.json`, the owner's own mods
-`mods/keep-awake-button/` and `mods/wheelhouse-prs/`, and `patches/` for the third-party mods it uses. It is not published
-yet. Herdr's guide to layouts, mods and commands is `~/.config/herdr-app/AGENTS.md`: read it before
+`mods/keep-awake-button/`, `mods/wheelhouse-git/` and `mods/wheelhouse-prs/`, and `patches/` for
+the third-party mods it uses. It is not listed in the Herdr gallery yet.
+Read Herdr's guide to layouts, mods and commands in `~/.config/herdr-app/AGENTS.md` before
 writing layout or mod code.
 
 ## The installed copy
@@ -49,3 +50,5 @@ A change is finished when:
 - Changing a third-party mod, or re-applying a patch after an update: [docs/patches.md](docs/patches.md)
 - Changing what the layout shows or which mods it uses: [docs/decisions.md](docs/decisions.md)
 - Preparing to publish on herdr.dev: [docs/publishing.md](docs/publishing.md)
+- Timing the Changes and PR & CI panels, before and after a change: `npm run bench:changes` and
+  `npm run bench:prs -- --before HEAD`; each script's header lists its options (WSL folders, runs, JSON out).

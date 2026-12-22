@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1400" height="794" viewBox="0 0 1400 794" role="img" aria-labelledby="title desc">
+  <title id="title">Wheelhouse for Herdr</title>
+  <desc id="desc">Illustrated session with sample data. Three rows in a project share the same branch and pull request. The terminal shows a small fix, and the PR panel shows the checks for that branch.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2=".4">
+      <stop stop-color="#151c13"/><stop offset=".5" stop-color="#10160f"/><stop offset="1" stop-color="#253620"/>
+    </linearGradient>
+    <linearGradient id="ink">
+      <stop stop-color="#b6e277" stop-opacity="0"/><stop offset=".6" stop-color="#b6e277" stop-opacity=".28"/><stop offset="1" stop-color="#b6e277" stop-opacity=".06"/>
+    </linearGradient>
+    <path id="coast" d="M0 104C117 130 202 8 310 50S455 197 552 100 620 29 750 18 911-56 980-80"/>
+    <g id="tide" fill="none" stroke="url(#ink)" stroke-width="1.6">
+      <use xlink:href="#coast"/><use xlink:href="#coast" y="10"/><use xlink:href="#coast" y="20"/>
+      <use xlink:href="#coast" y="30"/><use xlink:href="#coast" y="40"/><use xlink:href="#coast" y="50"/>
+    </g>
+    <g id="branch" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="5" cy="4" r="2.5"/><circle cx="5" cy="16" r="2.5"/><circle cx="16" cy="5" r="2.5"/>
+      <path d="M5 6.5v7M16 8q0 6-8.5 7"/>
+    </g>
+    <g id="pr" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="4" cy="4" r="2.6"/><circle cx="4" cy="16" r="2.6"/><circle cx="16" cy="16" r="2.6"/>
+      <path d="M4 7v6M16 13V8q0-4-4-4H9m3-3-3 3 3 3"/>
+    </g>
+    <g id="tick" fill="none" stroke="#c4f36b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m2 10 5 5L18 4"/>
+    </g>
+    <g id="term" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="0" y="2" width="21" height="16" rx="3"/><path d="m5 7 3 3-3 3m6 0h5"/>
+    </g>
+    <g id="down" fill="none" stroke="#9ca694" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m0 0 5 5 5-5"/>
+    </g>
+    <g id="sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle r="5"/><path d="M0 8v3M0-8v-3M8 0h3M-8 0h-3M6 6l2 2M-6 6l-2 2M-6-6l-2-2M6-6l2-2"/>
+    </g>
+    <g id="agent" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+      <rect x="0" y="4" width="20" height="15" rx="5"/><path d="M10 4V0M6.5 10v3m7-3v3"/>
+    </g>
+    <style>
+      text {font-family:'Segoe UI',Arial,sans-serif;fill:#e8ece4;font-size:19px}
+      .sub {fill:#a6b09f;font-size:17px}
+      .dim {fill:#a6b09f}
+      .bold {font-weight:bold}
+      .code {font-family:Consolas,'Liberation Mono',monospace;font-size:18px}
+      .lime {fill:#c4f36b}
+      .gold {fill:#ffd080}
+      .cyan {fill:#73dfeb}
+      .line {stroke:#323730;stroke-width:1.4;fill:none}
+    </style>
+  </defs>
+  <rect width="1400" height="794" rx="24" fill="url(#sky)"/>
+  <g transform="translate(540 -40)">
+    <use xlink:href="#tide" y="-90"/><use xlink:href="#tide" y="-30"/><use xlink:href="#tide" y="30"/><use xlink:href="#tide" y="90"/>
+  </g>
+  <g transform="translate(83 72)" stroke="#c4f36b" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M0-37v74M-37 0h74M-26-26l52 52M-26 26l52-52" stroke-width="5"/>
+    <circle r="27"/><circle r="11" stroke-width="4" fill="#141b12"/>
+    <path d="m-2-4 4 4-4 4" stroke-width="3.2" stroke-linejoin="round"/>
+  </g>
+  <text x="143" y="90" class="bold" style="font-size:57px;letter-spacing:-2px">Wheelhouse</text>
+  <text x="508" y="88" class="dim" style="font-size:31px">for Herdr</text>
+
+  <!-- The window -->
+  <g transform="translate(38 143)">
+    <rect width="1324" height="612" rx="16" fill="#070807" stroke="#526049" stroke-width="2"/>
+    <path d="M294 0v612M0 58h1324M0 572h1324" class="line"/>
+    <text x="23" y="36" class="bold">Herdr</text>
+    <g class="line" stroke-linecap="round" style="stroke:#a6b09f;stroke-width:2">
+      <circle cx="218" cy="27" r="7"/><path d="m223 32 6 6"/>
+      <rect x="250" y="20" width="21" height="17" rx="3"/><path d="M257 20v16"/>
+    </g>
+    <rect x="305" y="9" width="211" height="40" rx="9" fill="#222620"/>
+    <use xlink:href="#agent" x="319" y="18" color="#e8ece4"/>
+    <text x="352" y="35">Fix retry delay</text><text x="489" y="35" class="dim">×</text>
+    <use xlink:href="#agent" x="540" y="18" color="#a6b09f"/>
+    <text x="573" y="35" class="dim">Review tests</text>
+    <use xlink:href="#term" x="717" y="19" color="#a6b09f"/>
+    <text x="750" y="35" class="dim">pwsh</text><text x="830" y="36" class="dim" style="font-size:25px">+</text>
+    <g class="line" stroke-linejoin="round" style="stroke:#a6b09f;stroke-width:1.8">
+      <path d="M967 19h11l6 6v14h-17zM978 19v7h6"/>
+      <path d="M1012 20h18v18h-18zM1017 26h8m-4-4v8m-4 4h8"/>
+      <path d="M1102 35a10 10 0 1 1 19 0zM1111 32l5-7"/>
+      <rect x="1190" y="20" width="22" height="18" rx="3"/><path d="M1205 20v17m32-7h15m29-7 13 13m0-13-13 13"/>
+    </g>
+    <rect x="1048" y="10" width="38" height="38" rx="9" fill="#293621"/>
+    <use xlink:href="#pr" x="1057" y="19" color="#c4f36b"/>
+    <use xlink:href="#sun" transform="translate(1156 29)" color="#c4f36b"/>
+
+    <!-- Three rows, one shared checkout -->
+    <rect x="15" y="74" width="95" height="34" rx="9" fill="#232622"/>
+    <text x="31" y="97" class="bold" style="font-size:17px">Spaces</text>
+    <text x="131" y="97" class="sub">Agents</text><text x="251" y="99" class="dim" style="font-size:26px">+</text>
+    <use xlink:href="#down" x="23" y="139"/><text x="49" y="148" class="sub">This computer</text>
+    <use xlink:href="#down" x="23" y="187"/><text x="49" y="195" class="bold">harbor</text>
+    <text x="223" y="195" class="dim">+　×</text>
+    <path d="M31 206v9q0 9 10 9h4" class="line"/>
+    <use xlink:href="#branch" x="54" y="214" color="#a6b09f"/>
+    <rect x="81" y="211" width="35" height="25" rx="6" fill="#222820"/>
+    <text x="88" y="230" class="sub">×3</text>
+    <text x="124" y="230" class="sub">fix/retry</text><text x="202" y="230" class="cyan">#42</text>
+    <use xlink:href="#tick" x="253" y="214"/>
+    <rect x="25" y="249" width="257" height="42" rx="9" fill="#283322"/>
+    <use xlink:href="#agent" x="41" y="259" color="#e8ece4"/>
+    <text x="77" y="276">Fix retry delay</text><circle cx="263" cy="270" r="4.5" fill="#c4f36b"/>
+    <use xlink:href="#agent" x="41" y="303" color="#a6b09f"/>
+    <text x="77" y="320" class="dim">Review tests</text><circle cx="263" cy="314" r="4.5" fill="#ffd080"/>
+    <use xlink:href="#term" x="41" y="347" color="#a6b09f"/>
+    <text x="77" y="364" class="dim">pwsh</text>
+    <use xlink:href="#down" x="23" y="410"/><text x="49" y="418" class="bold">docs</text>
+    <use xlink:href="#agent" x="41" y="439" color="#a6b09f"/>
+    <text x="77" y="456" class="dim">Update examples</text>
+    <path d="M50 466v9q0 9 10 9h5" class="line"/>
+    <use xlink:href="#branch" x="75" y="474" color="#a6b09f"/>
+    <text x="104" y="490" class="sub">docs/setup</text><text x="202" y="490" class="cyan">#39</text><circle cx="262" cy="484" r="5" fill="#ffd080"/>
+    <path d="m23 531 5 5-5 5" fill="none" stroke="#a6b09f" stroke-width="2"/>
+    <text x="49" y="542" class="bold">sandbox</text>
+
+    <!-- A sample terminal session -->
+    <rect x="304" y="69" width="628" height="492" rx="11" fill="#0a0a0a" stroke="#a3c960" stroke-width="1.5"/>
+    <text x="326" y="102" class="code lime bold">›</text><text x="350" y="102" class="code">Fix retry timing after a rate limit.</text>
+    <text x="326" y="159" class="code dim">The retry delay is in seconds. The timer takes</text>
+    <text x="326" y="186" class="code dim">milliseconds. I’ll convert it at the call site.</text>
+    <use xlink:href="#tick" x="326" y="226"/>
+    <text x="357" y="242" class="code">Edited <tspan class="cyan">src/retry.ts</tspan></text>
+    <rect x="324" y="262" width="587" height="37" rx="4" fill="#2e191c"/>
+    <rect x="324" y="301" width="587" height="37" rx="4" fill="#192819"/>
+    <text x="339" y="286" class="code" style="fill:#ff9aa8">−  await sleep(retryAfter)</text>
+    <text x="339" y="325" class="code lime">+  await sleep(retryAfter * 1000)</text>
+    <use xlink:href="#tick" x="326" y="375"/>
+    <text x="357" y="391" class="code">Ran npm test</text>
+    <path d="M336 407v7q0 8 8 8h5" class="line"/>
+    <text x="357" y="429" class="code dim"><tspan class="lime">18 passed</tspan>  ·  0 failed</text>
+    <rect x="324" y="470" width="587" height="60" rx="10" fill="#151715"/>
+    <text x="340" y="507" class="code lime bold">›</text>
+    <rect x="363" y="488" width="10" height="23" fill="#c4f36b"/>
+
+    <!-- The pull request panel -->
+    <rect x="943" y="69" width="370" height="492" rx="11" fill="#0a0a0a" stroke="#343933" stroke-width="1.4"/>
+    <text x="964" y="103" class="bold">PR &amp; CI</text>
+    <text x="1172" y="103" class="sub">harbor</text>
+    <use xlink:href="#down" x="1236" y="95"/>
+    <path d="M1288 92a9 9 0 1 0 1 9m-1-16v8h-8" fill="none" stroke="#a6b09f" stroke-width="2"/>
+    <path d="M943 122h370M943 180h370" class="line"/>
+    <rect x="958" y="133" width="165" height="36" rx="8" fill="#283322"/>
+    <text text-anchor="middle" x="1041" y="157" class="lime bold" style="font-size:17px">Repo　2</text>
+    <text text-anchor="middle" x="1211" y="157" class="sub">Mine　1</text>
+    <rect x="957" y="195" width="342" height="235" rx="10" fill="#121512" stroke="#343c31"/>
+    <use xlink:href="#pr" x="973" y="214" color="#c4f36b"/>
+    <text x="1005" y="230" class="bold">Fix retry delay</text><text x="1245" y="230" class="cyan">#42</text>
+    <text x="973" y="263" class="sub">fix/retry → main</text><text x="1225" y="263" class="sub lime">+5</text><text x="1261" y="263" class="sub" style="fill:#ff8095">−1</text>
+    <path d="M974 282h309" class="line"/>
+    <use xlink:href="#tick" x="974" y="299"/><text x="1006" y="315" class="lime">3 checks passed</text>
+    <text x="1006" y="348" class="sub">test / windows</text><use xlink:href="#tick" x="1260" y="333"/>
+    <text x="1006" y="379" class="sub">lint</text><use xlink:href="#tick" x="1260" y="364"/>
+    <text x="1006" y="410" class="sub">build</text><use xlink:href="#tick" x="1260" y="395"/>
+    <rect x="957" y="445" width="342" height="97" rx="10" fill="#121312" stroke="#343933"/>
+    <use xlink:href="#pr" x="973" y="464" color="#ffd080"/>
+    <text x="1005" y="480" class="bold">Cache responses</text><text x="1245" y="480" class="cyan">#41</text>
+    <circle cx="984" cy="511" r="5" fill="#ffd080"/>
+    <text x="1006" y="517" class="sub gold">Checks running</text>
+
+    <circle cx="26" cy="592" r="5" fill="#c4f36b"/>
+    <text x="43" y="598" class="sub">This computer</text>
+    <text x="1289" y="598" class="sub" text-anchor="end">Settings</text>
+  </g>
+</svg>

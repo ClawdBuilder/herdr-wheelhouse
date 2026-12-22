@@ -1,26 +1,91 @@
-# Install Wheelhouse
+# Install Wheelhouse on Windows
 
-Puts Wheelhouse into Herdr's home, `~/.config/herdr-app` (or `$HERDR_APP_HOME`). Tried on
-Windows 11 with Herdr 0.1.18 only.
+This guide adds a layout to Herdr Desktop. The home folder is `~/.config/herdr-app` unless
+you set `HERDR_APP_HOME`. Read [what the mods access](#what-the-mods-reach) first. The
+live checks used Windows 11 and Herdr 0.1.21.
 
-1. **jig-herdr** (ClawdBuilder/jig-herdr, no longer maintained) brings the `jig-lime` theme and the
-   `jig-keep-awake` worker: from its checkout, `node scripts/install.ts`.
-2. **Show the shipped layout:** `herdr-app do layout.switch --name main`. Sandglass sets
-   `place: right`, and Herdr docks such a mod into the layout on screen when it first sees it.
-3. **Third-party mods** into `mods/`, folder names unchanged:
-   - from munza/herdr-mods: `better-sidebar`, `better-tabs`, `better-files`, `better-changes`,
-     `better-config` (Better Sidebar's Mod settings button opens it);
-   - from Delemangi/sandglass: `mods/sandglass`.
-4. **Patches:** apply each one ([patches.md](patches.md), "Re-apply after an update").
-5. **Wheelhouse's own files:** `mods/keep-awake-button/` and `mods/wheelhouse-prs/` into `mods/`, `layouts/wheelhouse.json`
-   into `layouts/`. Its preview picture comes with publishing; until then the layout picker shows
-   none.
-6. **Check:** `herdr-app check <folder>` for each mod above, then
-   `herdr-app do layout.switch --name wheelhouse` and `herdr-app status`.
+## Before you start
 
-Done when `herdr-app status` shows `"layout": "wheelhouse"` and `"errors": []`, the window controls
-sit at the far right after the sun and the panel toggle, and the Usage panel shows a card for each
-plan you are signed in to.
+Install [Herdr](https://herdr.dev), [Git for Windows](https://gitforwindows.org/),
+[Node.js 24](https://nodejs.org/) and [GitHub CLI](https://cli.github.com/). In PowerShell,
+check that the commands are available and that GitHub CLI has the right account.
+
+```powershell
+herdr-app --version
+git --version
+node --version
+gh auth status
+```
+
+Herdr shares its mods across layouts. If you already use any of the folders below,
+back them up outside Herdr's home before replacing them. Keep your own settings.
+
+## Prepare the files
+
+Start with an extracted copy of Wheelhouse. Download and extract these pinned ZIPs
+outside Herdr's home. Use the folder inside each ZIP as the source.
+
+| Source | Copy from that source |
+| --- | --- |
+| [jig-herdr](https://github.com/ClawdBuilder/jig-herdr/archive/3173403311d3aff607af27df41990c9d0fcbb66a.zip) | `themes/jig-lime.json` and `mods/jig-keep-awake/` only |
+| [Herdr Mods](https://github.com/munza/herdr-mods/archive/35425e69d48523e8d90cfb7611524b0af8827e24.zip) | The inner `<name>/mods/<name>/` folder for `better-sidebar`, `better-tabs`, `better-files`, `better-changes` and `better-config` |
+| [Sandglass](https://github.com/Delemangi/sandglass/archive/ac84dd9e8dc2b1dbb36079d66c84c51a2e98d4a7.zip) | `mods/sandglass/` |
+| This repository | `mods/keep-awake-button/`, `mods/wheelhouse-git/`, `mods/wheelhouse-prs/` and `layouts/wheelhouse.json` |
+
+Collect the folders in a temporary directory with three subfolders named `themes`,
+`mods` and `layouts`. Each mod should have a path like `mods/better-files/mod.json`.
+The full jig-herdr installer also installs other layouts and key bindings. Wheelhouse
+only needs the two entries listed above.
+
+Apply the [four patches](patches.md#re-apply-after-an-update) to the temporary copies.
+Include the extra SVG for Better Sidebar and the usage script for Sandglass. The
+[patch manifest](../patches/upstream.json) lists their exact destinations.
+
+## Load the layout
+
+1. With Herdr open, run `herdr-app do layout.switch --name main`. Better Changes and
+   Sandglass dock into the visible layout when Herdr discovers them. Keeping the shipped
+   layout on screen during installation protects your custom layout.
+2. Copy the theme into Herdr's `themes/` folder. Add each complete mod folder to `mods/`
+   in one move so Herdr sees its manifest on the first read. Copy `wheelhouse.json` into
+   `layouts/` last. The layout picker has no preview picture yet.
+3. Check the installed copies and switch layouts. Run this from the Wheelhouse project
+   folder in PowerShell.
+
+```powershell
+$herdrHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { "$HOME/.config/herdr-app" }
+$mods = 'jig-keep-awake', 'better-sidebar', 'better-tabs', 'better-files', 'better-changes',
+        'better-config', 'sandglass', 'keep-awake-button', 'wheelhouse-git', 'wheelhouse-prs'
+foreach ($mod in $mods) {
+    herdr-app check "$herdrHome/mods/$mod" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Check failed for $mod" }
+}
+herdr-app do layout.switch --name wheelhouse
+herdr-app status
+```
+
+Look for `"layout": "wheelhouse"` and `"errors": []`. Open a project and try Files,
+Changes, PRs and Usage. To switch back, use `herdr-app do layout.switch --name main`.
+
+## Optional Claude usage setup
+
+The Sandglass patch can read the usage data already sent to Claude Code. If you use
+Claude Code, merge this entry into `~/.claude/settings.json`, replacing `<Herdr home>`
+with the absolute path using forward slashes. Keep any existing status line unless you
+intend to replace it.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node \"<Herdr home>/mods/sandglass/claude-usage-tap.js\""
+  }
+}
+```
+
+For Claude Code running in WSL, use its own settings file and the Windows copy's
+`/mnt/c/Users/<you>/...` path. The script saves usage numbers and prints nothing.
+Without it, Sandglass queries the provider's usage endpoint, which can rate-limit requests.
 
 ## What the mods reach
 
@@ -29,14 +94,20 @@ Herdr asks that a person hear this before adding a layout:
 - **Sandglass** reads the logins the agent CLIs keep (Claude, Codex, Antigravity, OpenCode, and with
   the patch Hermes and dsh), calls each provider's own usage endpoint with that login, and runs
   `node`, `agy`, `gh` and, on Windows, PowerShell; with the patch, also `wsl.exe` to list the WSL
-  distros already running, whose home folders it then reads.
+  distros already running, whose home folders it then reads, and `sandglass-claude-usage.json` in
+  Herdr's home, which its status line script writes from Claude Code's sessions.
 - **Better Sidebar** runs `git`, `gh` and `hc`; with the patch, `git` and `gh` for each
   terminal's folder, not only each space's.
 - **Better Changes** runs `git` and writes: stage, commit, amend.
-- **Better Files** runs `git` and `hc`.
+- **Better Files** runs `git` and `hc`. On Windows it uses PowerShell to list and search files
+  and to open a local path with the app registered for its file type.
 - **Better Config** writes other mods' `mod.json` and `keys.json`.
 - **keep-awake-button** runs nothing; jig-keep-awake runs the platform's sleep tool.
 - **wheelhouse-prs** runs `git` (reads), `gh` (reads only, including `gh api graphql` queries) and, on
   other machines such as WSL, a POSIX `sh` script that finds the repositories in a folder. On Windows it
   finds them with Herdr's file reads instead, and falls back to Git for Windows' own `bin/sh.exe` for a
   folder outside the home folder.
+- **wheelhouse-git** runs `git` (reads, and the writes you click: stage, unstage, discard, commit,
+  branch, fetch, pull, push) and, on other machines such as WSL, a POSIX `sh` script that reads every
+  checkout in a folder. On Windows it reads with Herdr's file reads and plain `git`; fetch, pull and
+  push run through Git for Windows' own `bin/sh.exe`, which keeps their no-prompt and timeout guards.
